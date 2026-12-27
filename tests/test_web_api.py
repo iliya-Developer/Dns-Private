@@ -107,6 +107,17 @@ class TestWebApi(unittest.TestCase):
         self.assertEqual(val.status_code, 200)
         self.assertTrue(val.json()["validation"]["ok"])
 
+    def test_static_ui_assets_served(self) -> None:
+        for path, needle in [
+            ("/", "Dns-Private Control Panel"),
+            ("/static/styles.css", "--ground: #171719"),
+            ("/static/charts.js", "window.Charts"),
+            ("/static/app.js", "/api/stream"),
+        ]:
+            res = self.client.get(path)
+            self.assertEqual(res.status_code, 200, f"Failed serving {path}")
+            self.assertIn(needle, res.text)
+
 
 if __name__ == "__main__":
     unittest.main()
