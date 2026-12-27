@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Local runtime & secrets
+data/
+*.db
+*.log
+*.key
+*.crt
+*.pem
+
+# Tooling artifacts
+.taste-skill/
+.DS_Store
