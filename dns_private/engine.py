@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import grp
 import ipaddress
 import os
 import shutil
@@ -17,6 +18,8 @@ from dns_private.system import (
     disable_systemd_resolved_stub,
     ensure_self_signed_cert,
     get_server_info,
+    is_root,
+    list_port_listeners,
     restore_systemd_resolved_stub,
     run_cmd,
     sync_firewall_rules,
@@ -397,7 +400,13 @@ def render_dnsdist_config(config: dict[str, Any], include_tls: bool = True) -> s
         [
             "",
             f'webserver("127.0.0.1:{web_port}")',
-            f'setWebserverConfig({{password={_lua_str(str(config.get("dnsdist_web_password", "")))}, apiKey={_lua_str(str(config.get("dnsdist_api_key", "")))}, acl="127.0.0.1/32"}})',
+            f'local _web_pw = {_lua_str(str(config.get("dnsdist_web_password", "")))}',
+            f'local _web_ak = {_lua_str(str(config.get("dnsdist_api_key", "")))}',
+            "if hashPassword ~= nil then",
+            "  _web_pw = hashPassword(_web_pw)",
+            "  _web_ak = hashPassword(_web_ak)",
+            "end",
+            'setWebserverConfig({password=_web_pw, apiKey=_web_ak, acl="127.0.0.1/32"})',
             "",
         ]
     )
@@ -435,8 +444,45 @@ def validate_rendered_configs(
     return report
 
 
+def _free_port_53_conflicts(dns_port: int = 53) -> list[str]:
+    """Stop conflicting DNS stub/legacy services holding port 53."""
+    notes: list[str] = []
+    for legacy in ("bind9", "named", "dnsmasq"):
+        st = check_service_status(legacy)
+        if st["active"]:
+            run_cmd(["systemctl", "stop", legacy])
+            run_cmd(["systemctl", "disable", legacy])
+            notes.append(f"Stopped conflicting service {legacy}")
+
+    resolved = check_service_status("systemd-resolved")
+    listeners = list_port_listeners(dns_port)
+    if resolved["active"] and (
+        any("systemd-resolve" in ln or "127.0.0.53" in ln or "127.0.0.54" in ln for ln in listeners)
+        or not check_port_available(dns_port, proto="udp")
+        or not check_port_available(dns_port, proto="tcp")
+    ):
+        notes.extend(disable_systemd_resolved_stub())
+    return notes
+
+
+def _ensure_free_web_port(config: dict[str, Any]) -> None:
+    """Ensure dnsdist webserver port is not occupied by an unrelated process."""
+    port = int(config.get("dnsdist_web_port", 8083))
+    listeners = list_port_listeners(port, proto="tcp")
+    if not listeners or any("dnsdist" in ln for ln in listeners):
+        return
+    for candidate in range(port + 1, port + 20):
+        if check_port_available(candidate, proto="tcp", host="127.0.0.1"):
+            config["dnsdist_web_port"] = candidate
+            return
+
+
 def apply_configs(config: dict[str, Any], restart: bool = True) -> dict[str, Any]:
     """Write, validate, and optionally reload/restart Unbound and dnsdist."""
+    if restart and is_root():
+        _free_port_53_conflicts(int(config.get("dns_port", 53)))
+        _ensure_free_web_port(config)
+
     if config.get("doh_enabled") or config.get("dot_enabled"):
         ensure_self_signed_cert(
             config.get("tls_cert_path", "/etc/dns-private/certs/fullchain.pem"),
@@ -458,6 +504,12 @@ def apply_configs(config: dict[str, Any], restart: bool = True) -> dict[str, Any
     DNSDIST_CONF_PATH.parent.mkdir(parents=True, exist_ok=True)
     DNSDIST_CONF_PATH.write_text(dnsdist_text, encoding="utf-8")
     os.chmod(DNSDIST_CONF_PATH, 0o640)
+    try:
+        gid = grp.getgrnam("_dnsdist").gr_gid
+        if is_root():
+            os.chown(DNSDIST_CONF_PATH, 0, gid)
+    except (KeyError, OSError):
+        pass
 
     restarted: list[str] = []
     if restart and shutil.which("systemctl"):
@@ -467,7 +519,12 @@ def apply_configs(config: dict[str, Any], restart: bool = True) -> dict[str, Any
             restarted.append("unbound")
         if shutil.which("dnsdist"):
             run_cmd(["systemctl", "enable", "dnsdist"])
-            run_cmd(["systemctl", "restart", "dnsdist"], check=True)
+            try:
+                run_cmd(["systemctl", "restart", "dnsdist"], check=True)
+            except CommandError as exc:
+                j = run_cmd(["journalctl", "-u", "dnsdist", "-n", "15", "--no-pager"])
+                detail = j.stdout or exc.stderr
+                raise CommandError(exc.cmd, exc.returncode, detail) from exc
             restarted.append("dnsdist")
 
     return {"ok": True, "validation": validation, "restarted": restarted}
@@ -495,10 +552,8 @@ def install_stack(config: dict[str, Any]) -> dict[str, Any]:
     )
     steps.append("Installed unbound, dnsdist, dnsutils, openssl")
 
-    # Free port 53 from systemd-resolved if needed
-    if not check_port_available(int(config.get("dns_port", 53)), proto="udp"):
-        notes = disable_systemd_resolved_stub()
-        steps.extend(notes)
+    # Free port 53 from systemd-resolved or legacy DNS daemons
+    steps.extend(_free_port_53_conflicts(int(config.get("dns_port", 53))))
 
     # Kernel gaming tuning
     if config.get("gaming", {}).get("kernel_tuning", True):

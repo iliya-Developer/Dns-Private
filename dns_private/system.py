@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import grp
 import ipaddress
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -322,12 +324,30 @@ def check_service_status(service: str) -> dict[str, Any]:
     }
 
 
+def list_port_listeners(port: int, proto: str | None = None) -> list[str]:
+    """Return ss listener lines matching a local port across all interfaces."""
+    if not shutil.which("ss"):
+        return []
+    flag = "-ulnp" if proto == "udp" else ("-tlnp" if proto == "tcp" else "-tulnp")
+    res = run_cmd(["ss", flag])
+    if not res.ok:
+        return []
+    pat = re.compile(rf":{int(port)}\b")
+    matches: list[str] = []
+    for line in res.stdout.splitlines()[1:]:
+        parts = line.split()
+        if len(parts) >= 5 and pat.search(parts[4]):
+            matches.append(line)
+    return matches
+
+
 def check_port_available(port: int, proto: str = "tcp", host: str = "0.0.0.0") -> bool:
-    """Check whether a local port can be bound."""
+    """Check whether a local port is free across all local addresses."""
+    if host == "0.0.0.0" and list_port_listeners(port, proto=proto):
+        return False
     sock_type = socket.SOCK_DGRAM if proto.lower() == "udp" else socket.SOCK_STREAM
     try:
         with socket.socket(socket.AF_INET, sock_type) as sock:
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sock.bind((host, port))
         return True
     except OSError:
@@ -536,6 +556,38 @@ def sync_firewall_rules(config: dict[str, Any]) -> dict[str, Any]:
     return {"ufw": "active", "rules": applied}
 
 
+def ensure_dnsdist_cert_permissions(cert_path: str | Path, key_path: str | Path) -> None:
+    """Ensure _dnsdist service user can read TLS certificates when present."""
+    cert = Path(cert_path)
+    key = Path(key_path)
+    try:
+        gid = grp.getgrnam("_dnsdist").gr_gid
+    except KeyError:
+        gid = -1
+
+    if cert.parent.exists():
+        try:
+            os.chmod(cert.parent, 0o750)
+            if gid != -1 and is_root():
+                os.chown(cert.parent, 0, gid)
+        except OSError:
+            pass
+    if cert.exists():
+        try:
+            os.chmod(cert, 0o644)
+        except OSError:
+            pass
+    if key.exists():
+        try:
+            if gid != -1 and is_root():
+                os.chown(key, 0, gid)
+                os.chmod(key, 0o640)
+            else:
+                os.chmod(key, 0o600)
+        except OSError:
+            pass
+
+
 def ensure_self_signed_cert(
     cert_path: str | Path,
     key_path: str | Path,
@@ -546,6 +598,7 @@ def ensure_self_signed_cert(
     cert = Path(cert_path)
     key = Path(key_path)
     if cert.exists() and key.exists():
+        ensure_dnsdist_cert_permissions(cert, key)
         return {"created": False, "cert": str(cert), "key": str(key)}
 
     cert.parent.mkdir(parents=True, exist_ok=True)
@@ -582,5 +635,5 @@ def ensure_self_signed_cert(
         f"subjectAltName={','.join(san_entries)}",
     ]
     res = run_cmd(cmd, check=True)
-    os.chmod(key, 0o600)
+    ensure_dnsdist_cert_permissions(cert, key)
     return {"created": True, "cert": str(cert), "key": str(key), "output": res.stdout}

@@ -33,9 +33,13 @@ class TestSystem(unittest.TestCase):
         self.assertGreater(metrics["ram_total_mb"], 0)
 
     def test_port_available_probe(self) -> None:
-        # Ephemeral high port check should return a boolean cleanly
-        res = check_port_available(59123, proto="tcp", host="127.0.0.1")
-        self.assertIsInstance(res, bool)
+        import socket
+
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.bind(("127.0.0.1", 0))
+            bound_port = sock.getsockname()[1]
+            self.assertFalse(check_port_available(bound_port, proto="udp", host="0.0.0.0"))
+            self.assertFalse(check_port_available(bound_port, proto="udp", host="127.0.0.1"))
 
     def test_self_signed_cert_generation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

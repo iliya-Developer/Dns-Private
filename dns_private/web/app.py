@@ -869,7 +869,9 @@ def create_app(
             store.save(cfg)
             return res
         if action == "apply":
-            return apply_configs(cfg, restart=True)
+            res = apply_configs(cfg, restart=True)
+            store.save(cfg)
+            return res
         if action in ("start", "stop", "restart"):
             for svc in ("unbound", "dnsdist"):
                 if check_service_status(svc)["installed"]:
