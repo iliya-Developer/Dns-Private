@@ -13,6 +13,7 @@
       nav_access: "Access",
       nav_clients: "Clients",
       nav_settings: "Settings",
+      nav_more: "More",
       overview_title: "Dns-Private",
       run_benchmark: "Run benchmark",
       apply_restart: "Apply & restart",
@@ -26,12 +27,14 @@
       kpi_blocked: "Blocked / dropped",
       kpi_system: "System load",
       chart_live_title: "Live query throughput",
+      rolling_window: "60-sample rolling window",
       cache_latency_title: "Cache & latency buckets",
       live_label: "Live",
       recent_queries_title: "Recent DNS queries",
       view_all: "View all",
       top_domains_title: "Top queried domains",
       upstreams_link: "Upstreams",
+      copy_btn: "Copy",
       queries_title: "Live query stream",
       queries_sub: "Real-time DNS ringbuffer from dnsdist and panel probes.",
       upstreams_title: "Upstreams & latency racing",
@@ -53,10 +56,11 @@
       nav_overview: "نمای کلی",
       nav_queries: "کوئری‌ها",
       nav_upstreams: "آپ‌استریم",
-      nav_routing: "روتینگ گیم",
+      nav_routing: "روتینگ",
       nav_access: "دسترسی",
       nav_clients: "کلاینت‌ها",
       nav_settings: "تنظیمات",
+      nav_more: "بیشتر",
       overview_title: "Dns-Private",
       run_benchmark: "تست سرعت سرورها",
       apply_restart: "اعمال و ری‌استارت",
@@ -70,12 +74,14 @@
       kpi_blocked: "مسدود / دراپ",
       kpi_system: "مصرف سرور",
       chart_live_title: "نمودار زنده ترافیک DNS",
+      rolling_window: "بازه ۶۰ نمونه اخیر",
       cache_latency_title: "کش و توزیع تاخیر",
       live_label: "زنده",
       recent_queries_title: "آخرین کوئری‌های DNS",
       view_all: "مشاهده همه",
       top_domains_title: "دامنه‌های پرتکرار",
       upstreams_link: "آپ‌استریم‌ها",
+      copy_btn: "کپی",
       queries_title: "جریان زنده کوئری‌ها",
       queries_sub: "مانیتورینگ لحظه‌ای درخواست‌های DNS و تست‌های پنل.",
       upstreams_title: "آپ‌استریم‌ها و بنچمارک گیمینگ",
@@ -90,6 +96,9 @@
       settings_sub: "دامنه، پورت‌های TLS، کنترل سرویس‌ها، امنیت پنل و پیش‌نمایش کانفیگ.",
     },
   };
+
+  const SUN_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" stroke-linecap="round"/></svg>';
+  const MOON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
   const state = {
     view: "overview",
@@ -123,6 +132,15 @@
     toastTimer = setTimeout(() => el.classList.add("hidden"), 3200);
   }
 
+  async function copyText(val) {
+    try {
+      await navigator.clipboard.writeText(val);
+      toast("Copied to clipboard");
+    } catch {
+      toast("Copy failed");
+    }
+  }
+
   async function api(path, opts = {}) {
     const res = await fetch(path, {
       headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
@@ -143,8 +161,9 @@
     state.theme = theme === "light" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", state.theme);
     localStorage.setItem("dns_private_theme", state.theme);
-    const btn = $("#theme-toggle");
-    if (btn) btn.textContent = state.theme === "dark" ? "LT" : "DK";
+    const icon = state.theme === "dark" ? SUN_SVG : MOON_SVG;
+    if ($("#theme-toggle")) $("#theme-toggle").innerHTML = icon;
+    if ($("#m-theme-btn")) $("#m-theme-btn").innerHTML = icon;
     if (state.telemetry) renderOverviewCharts();
   }
 
@@ -157,8 +176,19 @@
       const key = el.getAttribute("data-i18n");
       if (dict[key]) el.textContent = dict[key];
     });
-    const btn = $("#lang-toggle");
-    if (btn) btn.textContent = state.lang === "en" ? "FA" : "EN";
+    const nextLabel = state.lang === "en" ? "FA" : "EN";
+    if ($("#lang-toggle")) $("#lang-toggle").textContent = nextLabel;
+    if ($("#m-lang-btn")) $("#m-lang-btn").textContent = nextLabel;
+  }
+
+  function openDrawer() {
+    $("#mobile-drawer-backdrop").classList.remove("hidden");
+    $("#mobile-drawer").classList.remove("hidden");
+  }
+
+  function closeDrawer() {
+    $("#mobile-drawer-backdrop").classList.add("hidden");
+    $("#mobile-drawer").classList.add("hidden");
   }
 
   function showLogin() {
@@ -166,6 +196,7 @@
       state.sse.close();
       state.sse = null;
     }
+    closeDrawer();
     $("#app-shell").classList.add("hidden");
     $("#login-view").classList.remove("hidden");
   }
@@ -177,12 +208,18 @@
 
   function switchView(view) {
     state.view = view;
+    closeDrawer();
     $$(".view").forEach((v) => v.classList.add("hidden"));
     const target = $(`#view-${view}`);
     if (target) target.classList.remove("hidden");
-    $$(".rail-btn[data-view]").forEach((b) => {
+    $$(".rail-btn[data-view], .mnav-btn[data-view], .drawer-item[data-view]").forEach((b) => {
       b.setAttribute("aria-current", b.dataset.view === view ? "page" : "false");
     });
+    const moreBtn = $("#m-more-btn");
+    if (moreBtn) {
+      const inMore = ["upstreams", "access", "settings"].includes(view);
+      moreBtn.setAttribute("aria-current", inMore ? "page" : "false");
+    }
     loadViewData(view);
   }
 
@@ -235,7 +272,7 @@
     });
     es.onerror = () => {
       const stamp = $("#ov-stream-stamp");
-      if (stamp) stamp.textContent = "Reconnecting stream...";
+      if (stamp) stamp.textContent = "Stream: Reconnecting...";
     };
   }
 
@@ -250,10 +287,14 @@
     $("#ov-server-sub").textContent = `${srv.ip || "-"} · ${srv.country || "-"} · ${srv.isp || "-"} · ${srv.cpu_cores || 1} vCPU`;
     $("#strip-profile-val").textContent = gaming.profile || "competitive";
     $("#strip-profile-sub").textContent = `${gaming.block_ipv6_aaaa ? "IPv6 AAAA filtered" : "Dual-stack"} · EDNS ${gaming.edns_buffer_size || 1232}B`;
-    $("#strip-access-val").textContent = `${(cfg.whitelist || []).length} CIDRs · ${(cfg.ddns_clients || []).length} DDNS`;
+
+    const wlCount = (cfg.whitelist || []).length;
+    const ddnsCount = (cfg.ddns_clients || []).length;
+    $("#strip-access-val").textContent = `${wlCount} ${wlCount === 1 ? "CIDR" : "CIDRs"} · ${ddnsCount} DDNS`;
     $("#strip-access-sub").textContent = `Max ${gaming.max_qps_per_ip || 150} QPS/IP`;
     $("#strip-doh-val").textContent = cfg.doh_enabled ? (cfg.require_doh_secret ? "Secret path active" : "Public /dns-query") : "Disabled";
     $("#strip-doh-sub").textContent = ep.doh_url || "-";
+    $("#strip-doh-copy").dataset.copy = ep.doh_url || "";
 
     renderOverviewTelemetry();
   }
@@ -266,14 +307,18 @@
     const stack = t.stack || {};
 
     const pill = $("#ov-status-pill");
+    const applyBtn = $("#ov-apply-btn");
+    const isFa = state.lang === "fa";
     if (dns.running) {
-      pill.textContent = "Running";
+      pill.textContent = isFa ? "موتور: فعال" : "Engine: Running";
       pill.className = "pill pos";
+      if (applyBtn) applyBtn.textContent = isFa ? "اعمال و ری‌استارت" : "Apply & restart";
     } else {
-      pill.textContent = "Standby";
+      pill.textContent = isFa ? "موتور: آماده به کار" : "Engine: Standby";
       pill.className = "pill warn";
+      if (applyBtn) applyBtn.textContent = isFa ? "راه‌اندازی DNS" : "Start DNS stack";
     }
-    $("#ov-stream-stamp").textContent = `Live · ${t.time_label || "-"} UTC`;
+    $("#ov-stream-stamp").textContent = `Stream: Live · ${t.time_label || "-"} UTC`;
 
     const ddState = stack.dnsdist?.active ? "dnsdist up" : "dnsdist off";
     const ubState = stack.unbound?.active ? "unbound up" : "unbound off";
@@ -287,7 +332,7 @@
     $("#kpi-cache-sub").textContent = `${Charts.fmt.int(dns.cache_hits || 0)} hits`;
     $("#kpi-blocked-val").textContent = Charts.fmt.int(dns.blocked || 0);
     $("#kpi-sys-val").innerHTML = `${esc(sys.cpu_percent ?? 0)}<small>%</small>`;
-    $("#kpi-sys-sub").textContent = `${Math.round(sys.ram_used_mb || 0)} / ${Math.round(sys.ram_total_mb || 0)} MB`;
+    $("#kpi-sys-sub").textContent = `RAM ${Math.round(sys.ram_used_mb || 0)} / ${Math.round(sys.ram_total_mb || 0)} MB`;
 
     renderOverviewCharts();
     renderRecentQueriesTable();
@@ -299,16 +344,23 @@
     if (!t) return;
     const hist = t.history || [];
     const labels = hist.map((h) => h.time);
+    const isFa = state.lang === "fa";
     const metricMap = {
-      qps: { title: "Live query throughput", values: hist.map((h) => h.qps), fmt: Charts.fmt.qps },
-      latency_ms: { title: "Average DNS latency", values: hist.map((h) => h.latency_ms), fmt: Charts.fmt.ms },
-      cache_hit_rate: { title: "Cache hit ratio", values: hist.map((h) => h.cache_hit_rate), fmt: Charts.fmt.pct },
-      blocked: { title: "Blocked & dropped queries", values: hist.map((h) => h.blocked), fmt: Charts.fmt.int },
-      cpu: { title: "System CPU load", values: hist.map(() => t.system?.cpu_percent || 0), fmt: Charts.fmt.pct },
+      qps: { title: isFa ? "نمودار زنده ترافیک DNS" : "Live query throughput", values: hist.map((h) => h.qps), fmt: Charts.fmt.qps, integerFloor: true },
+      latency_ms: { title: isFa ? "میانگین تاخیر DNS" : "Average DNS latency", values: hist.map((h) => h.latency_ms), fmt: Charts.fmt.ms, integerFloor: false },
+      cache_hit_rate: { title: isFa ? "نرخ کش" : "Cache hit ratio", values: hist.map((h) => h.cache_hit_rate), fmt: Charts.fmt.pct, integerFloor: false },
+      blocked: { title: isFa ? "کوئری‌های مسدودشده" : "Blocked & dropped queries", values: hist.map((h) => h.blocked), fmt: Charts.fmt.int, integerFloor: true },
+      cpu: { title: isFa ? "مصرف پردازنده سرور" : "System CPU load", values: hist.map(() => t.system?.cpu_percent || 0), fmt: Charts.fmt.pct, integerFloor: false },
     };
     const spec = metricMap[state.metric] || metricMap.qps;
     $("#main-chart-title").textContent = spec.title;
-    Charts.line($("#ov-main-chart"), { labels, values: spec.values, format: spec.fmt, height: 210 });
+    Charts.line($("#ov-main-chart"), {
+      labels,
+      values: spec.values,
+      format: spec.fmt,
+      height: 210,
+      integerFloor: spec.integerFloor,
+    });
 
     const dns = t.dns || {};
     const hitPct = Number(dns.cache_hit_rate || 0);
@@ -322,10 +374,12 @@
       <div class="kv-row"><span>50+ ms</span><span>${Charts.fmt.int((b["50_100"] || 0) + (b["100p"] || 0))}</span></div>
     `;
 
-    const sys = t.system || {};
+    const ub = dns.unbound || {};
+    const upCount = (dns.upstream_states || []).filter((u) => u.state === "up").length;
+    const upTotal = (dns.upstream_states || []).length;
     $("#ov-sys-kv").innerHTML = `
-      <div class="kv-row"><span>CPU / Load</span><span>${sys.cpu_percent || 0}% · ${sys.load_1m || 0}</span></div>
-      <div class="kv-row"><span>Memory</span><span>${Math.round(sys.ram_used_mb || 0)} / ${Math.round(sys.ram_total_mb || 0)} MB</span></div>
+      <div class="kv-row"><span>${isFa ? "پیش‌بارگذاری Unbound" : "Unbound prefetch"}</span><span class="num">${Charts.fmt.int(ub.prefetch || 0)}</span></div>
+      <div class="kv-row"><span>${isFa ? "آپ‌استریم‌های فعال" : "Active upstreams"}</span><span class="num">${upTotal ? `${upCount} / ${upTotal}` : (isFa ? "آماده به کار" : "Standby")}</span></div>
     `;
   }
 
@@ -333,12 +387,16 @@
     const wrap = $("#ov-recent-wrap");
     const rows = (state.telemetry?.recent_queries || []).slice(0, 6);
     if (!rows.length) {
-      wrap.innerHTML = '<div class="empty">No queries captured yet. Run a lookup in Clients or send DNS traffic to port 53.</div>';
+      const running = state.telemetry?.dns?.running;
+      const isFa = state.lang === "fa";
+      wrap.innerHTML = running
+        ? `<div class="empty">${isFa ? "هنوز کوئری ثبت نشده است. از بخش کلاینت‌ها یک تست اجرا کنید." : "No queries captured yet. Run a lookup in Clients or send DNS traffic to port 53."}</div>`
+        : `<div class="empty">${isFa ? "موتور DNS در حالت آماده به کار است. سرویس را راه‌اندازی کنید یا در بخش کلاینت‌ها تست بگیرید." : "DNS engine is in standby. Start the stack or run a lookup test in Clients."}</div>`;
       return;
     }
     wrap.innerHTML = `
       <table>
-        <thead><tr><th>Time</th><th>Domain</th><th>Type</th><th>Client</th><th class="n">Latency</th><th>Status</th></tr></thead>
+        <thead><tr><th>Time</th><th>Domain</th><th>Type</th><th>Client</th><th class="n">Latency</th><th class="n">Status</th></tr></thead>
         <tbody>
           ${rows
             .map(
@@ -348,7 +406,7 @@
                 <td>${esc(r.qtype)}</td>
                 <td class="num">${esc(r.client)}</td>
                 <td class="n num">${esc(r.latency_ms)} ms</td>
-                <td><span class="pill ${r.status === "blocked" ? "neg" : r.status === "cached" ? "pos" : ""}">${esc(r.rcode)}</span></td>
+                <td class="n"><span class="pill ${r.status === "blocked" ? "neg" : r.status === "cached" ? "pos" : ""}">${esc(r.rcode)}</span></td>
               </tr>`
             )
             .join("")}
@@ -359,7 +417,10 @@
 
   function renderTopDomains() {
     const rows = (state.telemetry?.top_domains || []).map((d) => ({ label: d.label, value: d.count }));
-    Charts.barList($("#ov-top-domains"), rows, { emptyText: "Top domains appear once dnsdist handles traffic." });
+    const emptyText = state.lang === "fa"
+      ? "دامنه‌های پرتکرار پس از دریافت ترافیک DNS نمایش داده می‌شوند."
+      : "Top domains appear once dnsdist handles traffic.";
+    Charts.barList($("#ov-top-domains"), rows, { emptyText });
   }
 
   function renderQueriesView() {
@@ -378,7 +439,7 @@
     }
     wrap.innerHTML = `
       <table>
-        <thead><tr><th>Time</th><th>Domain</th><th>Type</th><th>Client</th><th>Upstream</th><th class="n">Latency</th><th>Status</th></tr></thead>
+        <thead><tr><th>Time</th><th>Domain</th><th>Type</th><th>Client</th><th>Upstream</th><th class="n">Latency</th><th class="n">Status</th></tr></thead>
         <tbody>
           ${filtered
             .map(
@@ -389,7 +450,7 @@
                 <td class="num">${esc(r.client)}</td>
                 <td class="num">${esc(r.server)}</td>
                 <td class="n num">${esc(r.latency_ms)} ms</td>
-                <td><span class="pill ${r.status === "blocked" ? "neg" : r.status === "cached" ? "pos" : ""}">${esc(r.rcode)}</span></td>
+                <td class="n"><span class="pill ${r.status === "blocked" ? "neg" : r.status === "cached" ? "pos" : ""}">${esc(r.rcode)}</span></td>
               </tr>`
             )
             .join("")}
@@ -430,7 +491,7 @@
                 <td>${esc(u.name)}<span class="cell-sub">${esc(u.category)}</span></td>
                 <td class="num">${esc(u.address)}:${esc(u.port)}</td>
                 <td>
-                  <select class="input up-pool-sel" data-id="${esc(u.id)}" style="height:28px">
+                  <select class="input up-pool-sel" data-id="${esc(u.id)}" style="height:30px">
                     ${["fast", "gaming", "anti-sanction", "privacy"]
                       .map((p) => `<option value="${p}" ${u.pool === p ? "selected" : ""}>${p}</option>`)
                       .join("")}
@@ -501,21 +562,21 @@
 
     $("#rt-packs-wrap").innerHTML = `
       <table>
-        <thead><tr><th>Game pack</th><th>Pool</th><th>Override IP</th><th>Enabled</th></tr></thead>
+        <thead><tr><th>Game pack</th><th>Pool</th><th>Override IP</th><th class="n">Enabled</th></tr></thead>
         <tbody>
           ${data.game_packs
             .map(
               (p) => `<tr>
                 <td>${esc(p.name)}<span class="cell-sub">${esc(p.domains.slice(0, 3).join(", "))}</span></td>
                 <td>
-                  <select class="input pk-pool" data-id="${esc(p.id)}" style="height:28px">
+                  <select class="input pk-pool" data-id="${esc(p.id)}" style="height:30px">
                     ${["fast", "gaming", "anti-sanction", "unbound"]
                       .map((pool) => `<option value="${pool}" ${p.target_pool === pool ? "selected" : ""}>${pool}</option>`)
                       .join("")}
                   </select>
                 </td>
-                <td><input class="input num pk-ip" data-id="${esc(p.id)}" value="${esc(p.override_ip || "")}" placeholder="Optional IP" style="height:28px;width:130px"></td>
-                <td><input class="switch pk-toggle" type="checkbox" data-id="${esc(p.id)}" ${p.enabled ? "checked" : ""}></td>
+                <td><input class="input num pk-ip" data-id="${esc(p.id)}" value="${esc(p.override_ip || "")}" placeholder="Optional IP" style="height:30px;width:130px"></td>
+                <td class="n"><input class="switch pk-toggle" type="checkbox" data-id="${esc(p.id)}" ${p.enabled ? "checked" : ""}></td>
               </tr>`
             )
             .join("")}
@@ -618,7 +679,7 @@
 
     $("#ac-wl-wrap").innerHTML = `
       <table>
-        <thead><tr><th>Allowed CIDR</th><th></th></tr></thead>
+        <thead><tr><th>Allowed CIDR</th><th class="n">Action</th></tr></thead>
         <tbody>
           ${data.whitelist
             .map(
@@ -691,19 +752,14 @@
       )
       .join("");
 
-    $$(".copy-btn").forEach((b) =>
-      b.addEventListener("click", async () => {
-        await navigator.clipboard.writeText(b.dataset.copy);
-        toast("Copied to clipboard");
-      })
-    );
+    $$(".copy-btn").forEach((b) => b.addEventListener("click", () => copyText(b.dataset.copy)));
 
     $("#cl-guides").innerHTML = (data.platforms || [])
       .map(
         (p) => `
-        <div class="panel span-6" style="box-shadow:none">
+        <div class="panel span-6">
           <div class="panel-head"><h2>${esc(p.name)}</h2></div>
-          <ol style="display:grid;gap:6px;color:var(--muted);padding-inline-start:16px;list-style:decimal">
+          <ol class="guide-list">
             ${p.steps.map((s) => `<li>${esc(s)}</li>`).join("")}
           </ol>
         </div>`
@@ -748,13 +804,27 @@
       }
     });
 
-    $("#logout-btn").addEventListener("click", async () => {
+    const doLogout = async () => {
       await api("/api/auth/logout", { method: "POST" }).catch(() => {});
       showLogin();
-    });
+    };
+    $("#logout-btn").addEventListener("click", doLogout);
+    $("#m-drawer-logout").addEventListener("click", doLogout);
 
-    $$(".rail-btn[data-view]").forEach((b) => b.addEventListener("click", () => switchView(b.dataset.view)));
+    $$(".rail-btn[data-view], .mnav-btn[data-view], .drawer-item[data-view]").forEach((b) =>
+      b.addEventListener("click", () => switchView(b.dataset.view))
+    );
     $$("[data-jump]").forEach((b) => b.addEventListener("click", () => switchView(b.dataset.jump)));
+
+    $("#m-more-btn").addEventListener("click", openDrawer);
+    $("#m-menu-btn").addEventListener("click", openDrawer);
+    $("#m-drawer-close").addEventListener("click", closeDrawer);
+    $("#mobile-drawer-backdrop").addEventListener("click", closeDrawer);
+
+    $("#strip-doh-copy").addEventListener("click", () => {
+      const val = $("#strip-doh-copy").dataset.copy;
+      if (val) copyText(val);
+    });
 
     $$(".kpis .kpi").forEach((k) =>
       k.addEventListener("click", () => {
@@ -767,11 +837,15 @@
     const toggleLang = async () => {
       const next = state.lang === "en" ? "fa" : "en";
       applyLang(next);
+      if (state.view === "overview" && state.overview) renderOverview();
       await api("/api/settings", { method: "PATCH", body: JSON.stringify({ language: next }) }).catch(() => {});
     };
     $("#lang-toggle").addEventListener("click", toggleLang);
-    $("#ov-lang-mobile").addEventListener("click", toggleLang);
-    $("#theme-toggle").addEventListener("click", () => applyTheme(state.theme === "dark" ? "light" : "dark"));
+    $("#m-lang-btn").addEventListener("click", toggleLang);
+
+    const toggleTheme = () => applyTheme(state.theme === "dark" ? "light" : "dark");
+    $("#theme-toggle").addEventListener("click", toggleTheme);
+    $("#m-theme-btn").addEventListener("click", toggleTheme);
 
     $("#ov-bench-btn").addEventListener("click", async () => {
       toast("Running upstream benchmark...");
@@ -782,8 +856,10 @@
 
     $("#ov-apply-btn").addEventListener("click", async () => {
       try {
-        await api("/api/system/service/apply", { method: "POST" });
-        toast("Configs applied and services restarted");
+        const running = state.telemetry?.dns?.running;
+        await api(`/api/system/service/${running ? "apply" : "install"}`, { method: "POST" });
+        toast(running ? "Configs applied and services restarted" : "DNS stack started");
+        loadViewData("overview");
       } catch (err) {
         toast(err.message);
       }
@@ -979,6 +1055,8 @@
     });
 
     // Settings view
+    $("#st-copy-dnsdist").addEventListener("click", () => copyText($("#st-prev-dnsdist").textContent));
+    $("#st-copy-unbound").addEventListener("click", () => copyText($("#st-prev-unbound").textContent));
     $("#st-node-form").addEventListener("submit", async (ev) => {
       ev.preventDefault();
       try {
@@ -1026,6 +1104,11 @@
       } catch (err) {
         toast(err.message);
       }
+    });
+
+    window.addEventListener("resize", () => {
+      if (state.view === "overview" && state.telemetry) renderOverviewCharts();
+      if (state.view === "upstreams" && state.upstreams) renderUpstreamsView();
     });
   }
 

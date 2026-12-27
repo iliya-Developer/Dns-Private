@@ -1,4 +1,4 @@
-/* Dns-Private SVG Charts — dependency-free, tabular-nums, data-terminal palette */
+/* Dns-Private SVG Charts — dependency-free, tabular-nums, responsive */
 (() => {
   const NS = "http://www.w3.org/2000/svg";
   const MINUS = "\u2212";
@@ -25,10 +25,15 @@
     dec: (d = 1) => (v) => new Intl.NumberFormat("en", { minimumFractionDigits: d, maximumFractionDigits: d }).format(v),
     ms: (v) => `${new Intl.NumberFormat("en", { maximumFractionDigits: 1 }).format(v)} ms`,
     pct: (v) => `${new Intl.NumberFormat("en", { maximumFractionDigits: 1 }).format(v)}%`,
-    qps: (v) => `${new Intl.NumberFormat("en", { maximumFractionDigits: 1 }).format(v)}/s`,
+    qps: (v) => `${new Intl.NumberFormat("en", { maximumFractionDigits: v >= 10 || Number.isInteger(v) ? 0 : 1 }).format(v)}/s`,
   };
 
-  function ticks(min, max, count = 4) {
+  function ticks(min, max, count = 4, integerFloor = false) {
+    if (integerFloor && max <= count) {
+      const out = [];
+      for (let i = 0; i <= count; i++) out.push(i);
+      return out;
+    }
     if (max <= min) max = min + 1;
     const raw = (max - min) / count;
     const mag = 10 ** Math.floor(Math.log10(raw));
@@ -43,7 +48,7 @@
 
   function frame(el, h) {
     el.innerHTML = "";
-    const w = Math.max(260, el.clientWidth || 560);
+    const w = Math.max(240, el.clientWidth || 560);
     const s = svg(
       "svg",
       {
@@ -69,7 +74,7 @@
     return t;
   }
 
-  function line(el, { labels, values, format = fmt.dec(1), height = 210, colour = null, fill = true }) {
+  function line(el, { labels, values, format = fmt.dec(1), height = 210, colour = null, fill = true, integerFloor = false }) {
     if (!labels || !labels.length) {
       el.innerHTML = '<div class="empty">Waiting for live telemetry samples.</div>';
       return;
@@ -77,15 +82,15 @@
     const draw = () => {
       const { s, w, h } = frame(el, height);
       const cleanVals = values.map((v) => (v == null || Number.isNaN(Number(v)) ? 0 : Number(v)));
-      const maxVal = Math.max(1, ...cleanVals);
-      const yt = ticks(0, maxVal, 4);
-      const padL = 52;
+      const rawMax = Math.max(0, ...cleanVals);
+      const yt = ticks(0, integerFloor ? Math.max(4, rawMax) : Math.max(1, rawMax), 4, integerFloor);
+      const padL = w < 420 ? 44 : 52;
       const padT = 10;
       const padB = 24;
       const padR = 8;
       const plotW = Math.max(40, w - padL - padR);
       const plotH = Math.max(40, h - padT - padB);
-      const x = (i) => padL + (i * plotW) / Math.max(1, labels.length - 1);
+      const x = (i) => (labels.length <= 1 ? padL + plotW / 2 : padL + (i * plotW) / (labels.length - 1));
       const y = (v) => padT + plotH * (1 - (v - yt[0]) / Math.max(1e-6, yt[yt.length - 1] - yt[0]));
 
       const gridCol = css(el, "--grid", "#222224");
@@ -99,20 +104,41 @@
         text(g, format(v), { x: padL - 8, y: yy + 4, "text-anchor": "end", "font-size": 11, fill: axisInk });
       }
 
-      const step = Math.max(1, Math.ceil(labels.length / 6));
-      for (let i = 0; i < labels.length; i += step) {
-        const xx = x(i);
-        const anchor = i === 0 ? "start" : i >= labels.length - step ? "end" : "middle";
-        text(g, String(labels[i]), { x: xx, y: h - 6, "text-anchor": anchor, "font-size": 11, fill: axisInk });
+      const maxLabels = Math.max(2, Math.min(6, Math.floor(plotW / 86)));
+      if (labels.length === 1) {
+        text(g, String(labels[0]), { x: padL + plotW / 2, y: h - 6, "text-anchor": "middle", "font-size": 11, fill: axisInk });
+      } else {
+        const indices = [];
+        const seenText = new Set();
+        for (let k = 0; k < maxLabels; k++) {
+          const idx = Math.round((k * (labels.length - 1)) / (maxLabels - 1));
+          const txt = String(labels[idx]);
+          if (!indices.includes(idx) && !seenText.has(txt)) {
+            indices.push(idx);
+            seenText.add(txt);
+          }
+        }
+        indices.forEach((idx, pos) => {
+          const xx = x(idx);
+          const anchor = indices.length === 1 ? "middle" : pos === 0 ? "start" : pos === indices.length - 1 ? "end" : "middle";
+          text(g, String(labels[idx]), { x: xx, y: h - 6, "text-anchor": anchor, "font-size": 11, fill: axisInk });
+        });
       }
 
-      const pts = cleanVals.map((v, i) => [x(i), y(v)]);
-      const d = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join("");
-      if (fill && pts.length > 1) {
-        const areaD = `${d}L${pts[pts.length - 1][0].toFixed(1)} ${y(yt[0]).toFixed(1)}L${pts[0][0].toFixed(1)} ${y(yt[0]).toFixed(1)}Z`;
-        svg("path", { d: areaD, fill: lineCol, opacity: 0.12 }, g);
+      if (cleanVals.length === 1) {
+        const cx = x(0);
+        const cy = y(cleanVals[0]);
+        svg("line", { x1: padL, x2: w - padR, y1: cy, y2: cy, stroke: lineCol, "stroke-width": 2, opacity: 0.45 }, g);
+        svg("circle", { cx, cy, r: 4, fill: lineCol }, g);
+      } else {
+        const pts = cleanVals.map((v, i) => [x(i), y(v)]);
+        const d = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join("");
+        if (fill) {
+          const areaD = `${d}L${pts[pts.length - 1][0].toFixed(1)} ${y(yt[0]).toFixed(1)}L${pts[0][0].toFixed(1)} ${y(yt[0]).toFixed(1)}Z`;
+          svg("path", { d: areaD, fill: lineCol, opacity: 0.12 }, g);
+        }
+        svg("path", { d, fill: "none", stroke: lineCol, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, g);
       }
-      svg("path", { d, fill: "none", stroke: lineCol, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, g);
 
       const tip = ensureTooltip(el);
       const rule = svg("line", { y1: padT, y2: h - padB, stroke: axisInk, "stroke-width": 1, opacity: 0 }, g);
@@ -122,7 +148,7 @@
       hit.addEventListener("pointermove", (ev) => {
         const rect = s.getBoundingClientRect();
         const px = ((ev.clientX - rect.left) / Math.max(1, rect.width)) * w;
-        const idx = Math.max(0, Math.min(labels.length - 1, Math.round(((px - padL) / plotW) * (labels.length - 1))));
+        const idx = labels.length <= 1 ? 0 : Math.max(0, Math.min(labels.length - 1, Math.round(((px - padL) / plotW) * (labels.length - 1))));
         const cx = x(idx);
         const cy = y(cleanVals[idx]);
         rule.setAttribute("x1", cx);
@@ -178,6 +204,7 @@
         text(g, format(v), { x: padL - 8, y: yy + 4, "text-anchor": "end", "font-size": 11, fill: axisInk });
       }
 
+      const maxChars = w < 480 ? 6 : 10;
       values.forEach((v, i) => {
         const barH = Math.max(2, y(0) - y(v));
         const rect = svg(
@@ -192,14 +219,14 @@
           g
         );
         svg("title", {}, rect).textContent = `${labels[i]}: ${format(v)}`;
-        const shortLab = String(labels[i]).slice(0, 10);
+        const shortLab = String(labels[i]).slice(0, maxChars);
         text(g, shortLab, { x: x(i), y: h - 8, "text-anchor": "middle", "font-size": 11, fill: axisInk });
       });
     };
     draw();
   }
 
-  function ring(el, { value, label, sub, size = 124, stroke = 7 }) {
+  function ring(el, { value, label, sub, size = 118, stroke = 7 }) {
     el.innerHTML = "";
     const r = (size - stroke) / 2;
     const c = 2 * Math.PI * r;
