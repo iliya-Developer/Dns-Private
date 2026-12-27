@@ -1,0 +1,603 @@
+<!doctype html>
+<html lang="en" dir="ltr" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dns-Private Control Panel</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&family=Vazirmatn:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <!-- Login View -->
+  <div id="login-view" class="login-shell hidden">
+    <div class="login-card" data-ui>
+      <div class="login-brand">
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+          <rect x="2" y="2" width="24" height="24" rx="5" stroke="currentColor" stroke-width="1.8"/>
+          <path d="M8 14h4l2-5 3 10 2-5h3" stroke="#4a8ad6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <div>
+          <h1>Dns-Private</h1>
+        </div>
+      </div>
+      <p class="login-sub" data-i18n="login_sub">Sign in to manage your private gaming DNS node.</p>
+      <form id="login-form" class="login-form">
+        <div id="login-error" class="login-error hidden"></div>
+        <div class="field">
+          <label for="login-user" data-i18n="username">Username</label>
+          <input id="login-user" class="input" type="text" value="admin" autocomplete="username" required>
+        </div>
+        <div class="field">
+          <label for="login-pass" data-i18n="password">Password</label>
+          <input id="login-pass" class="input" type="password" autocomplete="current-password" required>
+        </div>
+        <button type="submit" class="btn primary" data-i18n="sign_in">Sign in</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Main App Shell -->
+  <div id="app-shell" class="app hidden">
+    <aside class="rail" aria-label="Primary navigation">
+      <div class="brand-mark" title="Dns-Private">
+        <svg width="24" height="24" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+          <rect x="2" y="2" width="24" height="24" rx="5" stroke="currentColor" stroke-width="1.8"/>
+          <path d="M8 14h4l2-5 3 10 2-5h3" stroke="#4a8ad6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <nav class="rail-nav">
+        <button class="rail-btn" data-view="overview" aria-current="page" title="Overview" aria-label="Overview">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+          <span class="rail-label" data-i18n="nav_overview">Overview</span>
+        </button>
+        <button class="rail-btn" data-view="queries" title="Live Queries" aria-label="Live Queries">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 12h4l3-7 4 14 3-7h4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="rail-label" data-i18n="nav_queries">Queries</span>
+        </button>
+        <button class="rail-btn" data-view="upstreams" title="Upstreams & Racing" aria-label="Upstreams & Racing">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="rail-label" data-i18n="nav_upstreams">Upstreams</span>
+        </button>
+        <button class="rail-btn" data-view="routing" title="Game Routing & Zones" aria-label="Game Routing & Zones">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M6 12h4m-2-2v4m7-3h.01M17 13h.01" stroke-linecap="round"/><rect x="2" y="6" width="20" height="12" rx="4"/></svg>
+          <span class="rail-label" data-i18n="nav_routing">Routing</span>
+        </button>
+        <button class="rail-btn" data-view="access" title="Access & DDNS" aria-label="Access & DDNS">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 3l7 4v5c0 5-3.5 8.5-7 9-3.5-.5-7-4-7-9V7l7-4z" stroke-linejoin="round"/></svg>
+          <span class="rail-label" data-i18n="nav_access">Access</span>
+        </button>
+        <button class="rail-btn" data-view="clients" title="Client Setup & Test" aria-label="Client Setup & Test">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4" stroke-linecap="round"/></svg>
+          <span class="rail-label" data-i18n="nav_clients">Clients</span>
+        </button>
+        <button class="rail-btn" data-view="settings" title="Settings" aria-label="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span class="rail-label" data-i18n="nav_settings">Settings</span>
+        </button>
+      </nav>
+      <div class="rail-bottom">
+        <button id="lang-toggle" class="rail-chip" title="Switch Language">FA</button>
+        <button id="theme-toggle" class="rail-chip" title="Switch Theme">LT</button>
+        <button id="logout-btn" class="rail-btn" title="Sign out" aria-label="Sign out">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+    </aside>
+
+    <main class="canvas">
+      <!-- Overview View -->
+      <section id="view-overview" class="view">
+        <div class="title-row">
+          <div class="title-left">
+            <div class="title-head">
+              <h1 data-i18n="overview_title">Dns-Private</h1>
+              <span id="ov-status-pill" class="pill">Standby</span>
+              <span id="ov-stream-stamp" class="stamp">Connecting stream...</span>
+            </div>
+            <p id="ov-server-sub" class="title-sub">Loading node telemetry...</p>
+          </div>
+          <div class="title-actions">
+            <button id="ov-lang-mobile" class="btn sm" type="button">EN / FA</button>
+            <button id="ov-bench-btn" class="btn" type="button" data-i18n="run_benchmark">Run benchmark</button>
+            <button id="ov-apply-btn" class="btn primary" type="button" data-i18n="apply_restart">Apply &amp; restart</button>
+          </div>
+        </div>
+
+        <div class="strip" data-ui>
+          <div class="strip-cell">
+            <div class="strip-title" data-i18n="strip_engine">DNS engine</div>
+            <div id="strip-engine-val" class="strip-val num">-</div>
+            <div id="strip-engine-sub" class="strip-sub num">-</div>
+          </div>
+          <div class="strip-cell">
+            <div class="strip-title" data-i18n="strip_profile">Gaming profile</div>
+            <div id="strip-profile-val" class="strip-val">-</div>
+            <div id="strip-profile-sub" class="strip-sub">-</div>
+          </div>
+          <div class="strip-cell">
+            <div class="strip-title" data-i18n="strip_access">Access guard</div>
+            <div id="strip-access-val" class="strip-val num">-</div>
+            <div id="strip-access-sub" class="strip-sub">-</div>
+          </div>
+          <div class="strip-cell">
+            <div class="strip-title" data-i18n="strip_doh">Encrypted DoH</div>
+            <div id="strip-doh-val" class="strip-val">-</div>
+            <div id="strip-doh-sub" class="strip-sub">-</div>
+          </div>
+        </div>
+
+        <div class="kpis" role="tablist" aria-label="Telemetry metric selector" data-ui>
+          <button class="kpi" role="tab" data-metric="qps" aria-selected="true">
+            <div class="kpi-label" data-i18n="kpi_qps">Queries / sec</div>
+            <div id="kpi-qps-val" class="kpi-value num">0</div>
+            <div id="kpi-qps-sub" class="kpi-sub num">0 total</div>
+          </button>
+          <button class="kpi" role="tab" data-metric="latency_ms" aria-selected="false">
+            <div class="kpi-label" data-i18n="kpi_latency">Avg latency</div>
+            <div id="kpi-lat-val" class="kpi-value num">0<small>ms</small></div>
+            <div id="kpi-lat-sub" class="kpi-sub">dnsdist ring</div>
+          </button>
+          <button class="kpi" role="tab" data-metric="cache_hit_rate" aria-selected="false">
+            <div class="kpi-label" data-i18n="kpi_cache">Cache hit rate</div>
+            <div id="kpi-cache-val" class="kpi-value num">0<small>%</small></div>
+            <div id="kpi-cache-sub" class="kpi-sub num">0 hits</div>
+          </button>
+          <button class="kpi" role="tab" data-metric="blocked" aria-selected="false">
+            <div class="kpi-label" data-i18n="kpi_blocked">Blocked / dropped</div>
+            <div id="kpi-blocked-val" class="kpi-value num">0</div>
+            <div id="kpi-blocked-sub" class="kpi-sub">ACL &amp; rate guard</div>
+          </button>
+          <button class="kpi" role="tab" data-metric="cpu" aria-selected="false">
+            <div class="kpi-label" data-i18n="kpi_system">System load</div>
+            <div id="kpi-sys-val" class="kpi-value num">0<small>%</small></div>
+            <div id="kpi-sys-sub" class="kpi-sub num">0 MB RAM</div>
+          </button>
+        </div>
+
+        <div class="grid">
+          <div class="panel span-8" data-ui>
+            <div class="panel-head">
+              <h2 id="main-chart-title" data-i18n="chart_live_title">Live query throughput</h2>
+              <span id="main-chart-meta" class="panel-meta num">60-sample rolling window</span>
+            </div>
+            <div id="ov-main-chart" class="chart-box"></div>
+          </div>
+
+          <div class="panel span-4" data-ui>
+            <div class="panel-head">
+              <h2 data-i18n="cache_latency_title">Cache &amp; latency buckets</h2>
+              <span class="panel-meta" data-i18n="live_label">Live</span>
+            </div>
+            <div class="ring-layout">
+              <div id="ov-cache-ring"></div>
+              <div id="ov-latency-kv" class="kv-list num"></div>
+            </div>
+            <div id="ov-sys-kv" class="kv-list num"></div>
+          </div>
+
+          <div class="panel span-7" data-ui>
+            <div class="panel-head">
+              <h2 data-i18n="recent_queries_title">Recent DNS queries</h2>
+              <button class="card-link" data-jump="queries" type="button" data-i18n="view_all">View all</button>
+            </div>
+            <div id="ov-recent-wrap" class="table-wrap"></div>
+          </div>
+
+          <div class="panel span-5" data-ui>
+            <div class="panel-head">
+              <h2 data-i18n="top_domains_title">Top queried domains</h2>
+              <button class="card-link" data-jump="upstreams" type="button" data-i18n="upstreams_link">Upstreams</button>
+            </div>
+            <div id="ov-top-domains"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Live Queries View -->
+      <section id="view-queries" class="view hidden">
+        <div class="title-row">
+          <div class="title-left">
+            <h1 data-i18n="queries_title">Live query stream</h1>
+            <p class="title-sub" data-i18n="queries_sub">Real-time DNS ringbuffer from dnsdist and panel probes.</p>
+          </div>
+          <div class="title-actions">
+            <button id="q-pause-btn" class="btn" type="button">Pause stream</button>
+            <button id="q-probe-btn" class="btn primary" type="button">Test riotgames.com</button>
+          </div>
+        </div>
+
+        <div class="panel" data-ui>
+          <div class="tabs" role="tablist">
+            <button class="tab-btn" data-qfilter="all" aria-selected="true">All</button>
+            <button class="tab-btn" data-qfilter="forwarded" aria-selected="false">Forwarded</button>
+            <button class="tab-btn" data-qfilter="cached" aria-selected="false">Cached</button>
+            <button class="tab-btn" data-qfilter="blocked" aria-selected="false">Blocked</button>
+          </div>
+          <div class="toolbar">
+            <input id="q-search" class="input" type="search" placeholder="Filter domain, client IP, or type..." style="min-width:240px">
+            <span id="q-count" class="panel-meta num">0 queries</span>
+          </div>
+          <div id="q-table-wrap" class="table-wrap"></div>
+        </div>
+      </section>
+
+      <!-- Upstreams & Racing View -->
+      <section id="view-upstreams" class="view hidden">
+        <div class="title-row">
+          <div class="title-left">
+            <h1 data-i18n="upstreams_title">Upstreams &amp; latency racing</h1>
+            <p class="title-sub" data-i18n="upstreams_sub">Measure real UDP latency and jitter from this node to gaming resolvers.</p>
+          </div>
+          <div class="title-actions">
+            <button id="up-apply-fastest" class="btn" type="button">Enable fastest 3</button>
+            <button id="up-run-bench" class="btn primary" type="button">Run benchmark</button>
+          </div>
+        </div>
+
+        <div class="grid">
+          <div class="panel span-12" data-ui>
+            <div class="panel-head">
+              <h2>Upstream latency comparison</h2>
+              <span id="up-bench-stamp" class="panel-meta">Not benchmarked yet</span>
+            </div>
+            <div id="up-bench-chart" class="chart-box"></div>
+          </div>
+
+          <div class="panel span-12" data-ui>
+            <div class="panel-head">
+              <h2>Configured resolvers</h2>
+              <div class="toolbar-group">
+                <label for="up-policy-select" class="panel-meta">Policy</label>
+                <select id="up-policy-select" class="input" style="height:30px">
+                  <option value="leastOutstanding">leastOutstanding (Gaming)</option>
+                  <option value="wrandom">wrandom</option>
+                  <option value="firstAvailable">firstAvailable</option>
+                  <option value="roundrobin">roundrobin</option>
+                </select>
+              </div>
+            </div>
+            <div id="up-table-wrap" class="table-wrap"></div>
+            <form id="up-add-form" class="toolbar" style="margin-top:16px;margin-bottom:0">
+              <div class="toolbar-group">
+                <input id="up-name" class="input" type="text" placeholder="Resolver name" required>
+                <input id="up-addr" class="input" type="text" placeholder="IPv4 (e.g. 1.1.1.1)" required>
+                <input id="up-port" class="input num" type="number" value="53" min="1" max="65535" style="width:90px">
+                <select id="up-pool" class="input">
+                  <option value="fast">fast</option>
+                  <option value="gaming">gaming</option>
+                  <option value="anti-sanction">anti-sanction</option>
+                  <option value="privacy">privacy</option>
+                </select>
+              </div>
+              <button class="btn primary" type="submit">Add upstream</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- Game Routing & Zones View -->
+      <section id="view-routing" class="view hidden">
+        <div class="title-row">
+          <div class="title-left">
+            <h1 data-i18n="routing_title">Game routing &amp; local zones</h1>
+            <p class="title-sub" data-i18n="routing_sub">Split-DNS game packs, IPv6 AAAA filtering, and local authoritative records.</p>
+          </div>
+          <div class="title-actions">
+            <select id="rt-profile-select" class="input">
+              <option value="competitive">Competitive Gaming</option>
+              <option value="balanced">Balanced Low-Latency</option>
+              <option value="anti-sanction">Anti-Sanction Split-DNS</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid">
+          <div class="panel span-5" data-ui>
+            <div class="panel-head">
+              <h2>Gaming engine tuning</h2>
+              <span class="panel-meta">Unbound + dnsdist</span>
+            </div>
+            <div id="rt-toggles"></div>
+          </div>
+
+          <div class="panel span-7" data-ui>
+            <div class="panel-head">
+              <h2>Game domain packs</h2>
+              <span class="panel-meta">SuffixMatchNode routing</span>
+            </div>
+            <div id="rt-packs-wrap" class="table-wrap"></div>
+          </div>
+
+          <div class="panel span-6" data-ui>
+            <div class="panel-head">
+              <h2>Custom split-DNS rules</h2>
+              <span class="panel-meta">Pool, spoof, or block</span>
+            </div>
+            <form id="rt-custom-form" class="toolbar">
+              <div class="toolbar-group">
+                <input id="rt-custom-dom" class="input" type="text" placeholder="Domain (e.g. game-api.net)" required>
+                <select id="rt-custom-act" class="input">
+                  <option value="pool">Route to pool</option>
+                  <option value="spoof">Override IP</option>
+                  <option value="block">Block (NXDOMAIN)</option>
+                </select>
+                <input id="rt-custom-tgt" class="input" type="text" value="fast" placeholder="Pool or IP">
+              </div>
+              <button class="btn primary" type="submit">Add rule</button>
+            </form>
+            <div id="rt-custom-wrap" class="table-wrap"></div>
+          </div>
+
+          <div class="panel span-6" data-ui>
+            <div class="panel-head">
+              <h2>Local DNS records</h2>
+              <span class="panel-meta">0 ms authoritative answers</span>
+            </div>
+            <form id="rt-rec-form" class="toolbar">
+              <div class="toolbar-group">
+                <input id="rt-rec-name" class="input" type="text" placeholder="Host (e.g. play.mydns.net)" required>
+                <select id="rt-rec-type" class="input" style="width:92px">
+                  <option value="A">A</option>
+                  <option value="AAAA">AAAA</option>
+                  <option value="CNAME">CNAME</option>
+                  <option value="TXT">TXT</option>
+                </select>
+                <input id="rt-rec-val" class="input" type="text" placeholder="Value (e.g. 198.51.100.10)" required>
+              </div>
+              <button class="btn primary" type="submit">Add record</button>
+            </form>
+            <div id="rt-rec-wrap" class="table-wrap"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Access & DDNS View -->
+      <section id="view-access" class="view hidden">
+        <div class="title-row">
+          <div class="title-left">
+            <h1 data-i18n="access_title">Access guard &amp; DDNS</h1>
+            <p class="title-sub" data-i18n="access_sub">Prevent open-resolver abuse with IP whitelisting, DDNS sync, and QPS limits.</p>
+          </div>
+          <div class="title-actions">
+            <button id="ac-add-my-ip" class="btn primary" type="button">Whitelist my IP</button>
+          </div>
+        </div>
+
+        <div class="grid">
+          <div class="panel span-6" data-ui>
+            <div class="panel-head">
+              <h2>Allowed client IPs (Port 53)</h2>
+              <span id="ac-my-ip-meta" class="panel-meta num">Your IP: -</span>
+            </div>
+            <form id="ac-wl-form" class="toolbar">
+              <input id="ac-wl-input" class="input" type="text" placeholder="IPv4 or CIDR (e.g. 203.0.113.10/32)" required style="flex:1">
+              <button class="btn primary" type="submit">Allow IP</button>
+            </form>
+            <div id="ac-wl-wrap" class="table-wrap"></div>
+          </div>
+
+          <div class="panel span-6" data-ui>
+            <div class="panel-head">
+              <h2>Dynamic DNS (DDNS) clients</h2>
+              <button id="ac-ddns-sync" class="btn sm" type="button">Sync now</button>
+            </div>
+            <form id="ac-ddns-form" class="toolbar">
+              <input id="ac-ddns-host" class="input" type="text" placeholder="Hostname (e.g. home.duckdns.org)" required style="flex:1">
+              <input id="ac-ddns-label" class="input" type="text" placeholder="Label (optional)">
+              <button class="btn primary" type="submit">Add DDNS</button>
+            </form>
+            <div id="ac-ddns-wrap" class="table-wrap"></div>
+          </div>
+
+          <div class="panel span-12" data-ui>
+            <div class="panel-head">
+              <h2>Rate limiting &amp; anti-amplification</h2>
+              <span class="panel-meta">dnsdist dynBlockRulesGroup</span>
+            </div>
+            <form id="ac-rate-form" class="toolbar" style="margin-bottom:0">
+              <div class="toolbar-group">
+                <div class="field">
+                  <label for="ac-max-qps">Max QPS per IP</label>
+                  <input id="ac-max-qps" class="input num" type="number" min="10" max="10000" value="150">
+                </div>
+                <div class="field">
+                  <label for="ac-dyn-qps">Dynamic block threshold (QPS)</label>
+                  <input id="ac-dyn-qps" class="input num" type="number" min="20" max="20000" value="300">
+                </div>
+                <label style="display:flex;align-items:center;gap:8px;margin-top:18px">
+                  <input id="ac-drop-any" class="switch" type="checkbox" checked>
+                  <span>Drop ANY queries</span>
+                </label>
+              </div>
+              <button class="btn primary" type="submit">Save limits</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- Client Setup & Live DNS Test View -->
+      <section id="view-clients" class="view hidden">
+        <div class="title-row">
+          <div class="title-left">
+            <h1 data-i18n="clients_title">Client setup &amp; live DNS test</h1>
+            <p class="title-sub" data-i18n="clients_sub">Encrypted DoH/DoT endpoints, device profiles, and live resolution diagnostics.</p>
+          </div>
+          <div class="title-actions">
+            <button id="cl-rotate-btn" class="btn" type="button">Rotate DoH secret</button>
+          </div>
+        </div>
+
+        <div class="grid">
+          <div class="panel span-7" data-ui>
+            <div class="panel-head">
+              <h2>Connection endpoints</h2>
+              <span class="panel-meta">Ready for devices</span>
+            </div>
+            <div id="cl-endpoints" style="display:grid;gap:12px"></div>
+            <div class="toolbar" style="margin-top:16px;margin-bottom:0">
+              <div class="toolbar-group">
+                <a class="btn primary" href="/api/clients/mobileconfig?mode=doh">Download iOS/macOS DoH (.mobileconfig)</a>
+                <a class="btn" href="/api/clients/mobileconfig?mode=dot">Download DoT (.mobileconfig)</a>
+                <a class="btn" href="/api/clients/windows.ps1">Windows 11 (.ps1)</a>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel span-5" data-ui>
+            <div class="panel-head">
+              <h2>Live DNS lookup test</h2>
+              <span class="panel-meta">UDP wire probe</span>
+            </div>
+            <form id="cl-test-form" class="login-form">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="cl-test-dom">Domain</label>
+                  <input id="cl-test-dom" class="input" type="text" value="riotgames.com" required>
+                </div>
+                <div class="field">
+                  <label for="cl-test-type">Record type</label>
+                  <select id="cl-test-type" class="input">
+                    <option value="A">A</option>
+                    <option value="AAAA">AAAA</option>
+                    <option value="CNAME">CNAME</option>
+                    <option value="TXT">TXT</option>
+                  </select>
+                </div>
+              </div>
+              <button class="btn primary" type="submit">Run lookup</button>
+            </form>
+            <div id="cl-test-result" style="margin-top:14px"></div>
+          </div>
+
+          <div class="panel span-12" data-ui>
+            <div class="panel-head">
+              <h2>Platform guides</h2>
+              <span class="panel-meta">Consoles, mobile, desktop</span>
+            </div>
+            <div id="cl-guides" class="grid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Settings View -->
+      <section id="view-settings" class="view hidden">
+        <div class="title-row">
+          <div class="title-left">
+            <h1 data-i18n="settings_title">Settings &amp; system</h1>
+            <p class="title-sub" data-i18n="settings_sub">Domain, TLS ports, service lifecycle, panel security, and config previews.</p>
+          </div>
+          <div class="title-actions">
+            <a class="btn" href="/api/system/backup">Export backup</a>
+            <button id="st-validate-btn" class="btn" type="button">Validate configs</button>
+            <button id="st-install-btn" class="btn primary" type="button">Install / repair stack</button>
+          </div>
+        </div>
+
+        <div class="panel" data-ui>
+          <div class="settings-row">
+            <div class="settings-info">
+              <h3>Node identity &amp; ports</h3>
+              <p>Configure your public IP, optional domain for DoH/DoT, and listening ports.</p>
+            </div>
+            <form id="st-node-form" class="login-form">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="st-domain">Domain (optional)</label>
+                  <input id="st-domain" class="input" type="text" placeholder="dns.gamingnode.net">
+                </div>
+                <div class="field">
+                  <label for="st-ip">Server public IP</label>
+                  <input id="st-ip" class="input num" type="text" placeholder="198.51.100.10">
+                </div>
+                <div class="field">
+                  <label for="st-dns-port">DNS port (UDP/TCP)</label>
+                  <input id="st-dns-port" class="input num" type="number" value="53">
+                </div>
+                <div class="field">
+                  <label for="st-doh-port">DoH port (HTTPS)</label>
+                  <input id="st-doh-port" class="input num" type="number" value="443">
+                </div>
+                <div class="field">
+                  <label for="st-dot-port">DoT port (TLS)</label>
+                  <input id="st-dot-port" class="input num" type="number" value="853">
+                </div>
+                <div class="field">
+                  <label for="st-lang">Panel language</label>
+                  <select id="st-lang" class="input">
+                    <option value="en">English (LTR)</option>
+                    <option value="fa">Persian (RTL)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="switch-row">
+                <div>
+                  <div class="switch-title">Enable DoH (DNS-over-HTTPS)</div>
+                  <div class="switch-desc">Serve encrypted DNS over HTTPS with secret path protection.</div>
+                </div>
+                <input id="st-doh-en" class="switch" type="checkbox">
+              </div>
+              <div class="switch-row">
+                <div>
+                  <div class="switch-title">Require secret DoH path</div>
+                  <div class="switch-desc">Reject requests to /dns-query without your secret token.</div>
+                </div>
+                <input id="st-doh-sec" class="switch" type="checkbox">
+              </div>
+              <div class="switch-row">
+                <div>
+                  <div class="switch-title">Enable DoT (DNS-over-TLS)</div>
+                  <div class="switch-desc">Serve Android Private DNS and router TLS queries on port 853.</div>
+                </div>
+                <input id="st-dot-en" class="switch" type="checkbox">
+              </div>
+              <div>
+                <button class="btn primary" type="submit">Save node settings</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="settings-row">
+            <div class="settings-info">
+              <h3>Panel security</h3>
+              <p>Update the administrator password used to sign in to this web panel.</p>
+            </div>
+            <form id="st-pass-form" class="login-form">
+              <div class="field">
+                <label for="st-new-pass">New password</label>
+                <input id="st-new-pass" class="input" type="password" minlength="4" placeholder="Minimum 4 characters" required>
+              </div>
+              <div>
+                <button class="btn primary" type="submit">Update password</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="settings-row">
+            <div class="settings-info">
+              <h3>Generated configurations</h3>
+              <p>Live preview of the rendered dnsdist Lua and Unbound resolver configs.</p>
+            </div>
+            <div style="display:grid;gap:14px;min-width:0">
+              <div>
+                <div class="panel-meta" style="margin-bottom:6px">dnsdist.conf</div>
+                <pre id="st-prev-dnsdist" class="conf-preview"></pre>
+              </div>
+              <div>
+                <div class="panel-meta" style="margin-bottom:6px">unbound.conf</div>
+                <pre id="st-prev-unbound" class="conf-preview"></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/static/charts.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
