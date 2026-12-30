@@ -70,6 +70,26 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(cfg["panel"]["initial_password_hint"], "")
         self.assertTrue(verify_password("my-custom-password", cfg["panel"]["password_hash"]))
 
+    def test_default_gaming_ecs_and_packs(self) -> None:
+        cfg = build_default_config("testpass123")
+        gaming = cfg["gaming"]
+        self.assertTrue(gaming["ecs_enabled"])
+        self.assertEqual(gaming["ecs_prefix_v4"], 24)
+        self.assertEqual(gaming["ecs_prefix_v6"], 56)
+        self.assertFalse(gaming["qname_minimisation"])
+        self.assertTrue(gaming["drop_root_qname"])
+        self.assertEqual(gaming["packet_cache_min_ttl"], 0)
+        self.assertEqual(gaming["packet_cache_stale_ttl"], 3600)
+        self.assertEqual(gaming["max_qps_per_ip"], 80)
+
+        fast_upstreams = [u for u in cfg["upstreams"] if u["enabled"] and u["pool"] == "fast"]
+        self.assertTrue(len(fast_upstreams) >= 2)
+        self.assertTrue(all(u.get("ecs") for u in fast_upstreams))
+
+        all_domains = {d for p in cfg["game_packs"] if p["enabled"] for d in p["domains"]}
+        for expected in ("codmwest.com", "itopsdk.com", "gcloudsdk.com", "pubgmobile.com", "cloudfront.net"):
+            self.assertIn(expected, all_domains)
+
 
 if __name__ == "__main__":
     unittest.main()
