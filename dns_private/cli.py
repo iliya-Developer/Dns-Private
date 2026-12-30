@@ -495,6 +495,19 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--set-password", default=None, help="Set web panel admin password")
     parser.add_argument("--install", action="store_true", help="Non-interactive install of DNS stack + panel service")
     parser.add_argument("--uninstall", action="store_true", help="Cleanly uninstall DNS stack and restore systemd-resolved")
+    parser.add_argument("--relay", action="store_true", help="Run reverse-initiated TLS 1.3 DNS tunnel relay listener")
+    parser.add_argument("--exit", dest="exit_mode", action="store_true", help="Run reverse-initiated TLS 1.3 DNS tunnel exit client")
+    parser.add_argument("--listen-host", default="0.0.0.0", help="Relay TLS listen host (default: 0.0.0.0)")
+    parser.add_argument("--tunnel-port", type=int, default=8443, help="Relay/Exit TLS tunnel port (default: 8443)")
+    parser.add_argument("--dns-host", default="127.0.0.1", help="Local DNS bind/target host (default: 127.0.0.1)")
+    parser.add_argument("--dns-port", type=int, default=None, help="Relay UDP/TCP DNS listen port (5354) or Exit target port (53)")
+    parser.add_argument("--remote", default=None, help="Exit mode: relay server IP/host to connect to")
+    parser.add_argument("--psk-file", type=Path, default=None, help="Path to pre-shared key file for tunnel auth")
+    parser.add_argument("--cert", type=Path, default=None, help="Relay mode: TLS certificate PEM path")
+    parser.add_argument("--key", type=Path, default=None, help="Relay mode: TLS private key PEM path")
+    parser.add_argument("--pin-sha256", default=None, help="Exit mode: expected SHA-256 fingerprint of relay TLS cert")
+    parser.add_argument("--allow-peer", action="append", default=None, help="Relay mode: allowed exit peer IP (repeatable)")
+    parser.add_argument("--lanes", type=int, default=4, help="Exit mode: persistent TLS tunnel lanes (default: 4)")
     return parser
 
 
@@ -552,6 +565,43 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         uninstall_stack(purge_packages=False)
         print("Uninstall complete.")
+        return 0
+
+    if args.relay:
+        from dns_private.relay import run_relay_blocking
+
+        if not args.psk_file or not args.cert or not args.key:
+            print("--relay requires --psk-file, --cert, and --key.", file=sys.stderr)
+            return 1
+        psk = args.psk_file.read_text(encoding="utf-8").strip()
+        run_relay_blocking(
+            listen_host=args.listen_host,
+            listen_port=args.tunnel_port,
+            dns_host=args.dns_host,
+            dns_port=args.dns_port if args.dns_port is not None else 5354,
+            cert_path=args.cert,
+            key_path=args.key,
+            psk=psk,
+            allowed_peers=set(args.allow_peer) if args.allow_peer else None,
+        )
+        return 0
+
+    if args.exit_mode:
+        from dns_private.relay import run_exit_blocking
+
+        if not args.remote or not args.psk_file or not args.pin_sha256:
+            print("--exit requires --remote, --psk-file, and --pin-sha256.", file=sys.stderr)
+            return 1
+        psk = args.psk_file.read_text(encoding="utf-8").strip()
+        run_exit_blocking(
+            remote_host=args.remote,
+            remote_port=args.tunnel_port,
+            local_dns_host=args.dns_host,
+            local_dns_port=args.dns_port if args.dns_port is not None else 53,
+            psk=psk,
+            pin_sha256=args.pin_sha256,
+            lanes=args.lanes,
+        )
         return 0
 
     return interactive_menu(store)
