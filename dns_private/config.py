@@ -434,6 +434,8 @@ def build_default_config(initial_password: str | None = None) -> dict[str, Any]:
         "gaming": {
             "profile": "competitive",
             "block_ipv6_aaaa": True,
+            "block_https_svcb": True,
+            "refuse_chaos": True,
             "prefetch": True,
             "serve_expired": True,
             "qname_minimisation": False,
@@ -442,7 +444,10 @@ def build_default_config(initial_password: str | None = None) -> dict[str, Any]:
             "ecs_prefix_v6": 56,
             "edns_buffer_size": 1232,
             "packet_cache_size": 100000,
+            # Keep dnsdist newPacketCache minTTL at 0: dnsdist drops answers with TTL < minTTL
+            # instead of flooring them. Use packet_cache_ttl_floor to clamp A/CNAME TTLs safely.
             "packet_cache_min_ttl": 0,
+            "packet_cache_ttl_floor": 120,
             "packet_cache_stale_ttl": 3600,
             "routing_policy": "leastOutstanding",
             "drop_any": True,
@@ -451,6 +456,7 @@ def build_default_config(initial_password: str | None = None) -> dict[str, Any]:
             "dyn_block_qps": 160,
             "kernel_tuning": True,
             "use_unbound_cache": True,
+            "route_default_to_fast": True,
         },
         "whitelist": ["127.0.0.1/32"],
         "ddns_clients": [],

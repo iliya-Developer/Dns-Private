@@ -243,6 +243,7 @@ def render_dnsdist_config(config: dict[str, Any], include_tls: bool = True) -> s
 
     cache_size = max(1000, min(2_000_000, int(gaming.get("packet_cache_size", 100000))))
     cache_min_ttl = max(0, min(3600, int(gaming.get("packet_cache_min_ttl", 0))))
+    ttl_floor = max(0, min(3600, int(gaming.get("packet_cache_ttl_floor", 120))))
     cache_stale_ttl = max(0, min(86400, int(gaming.get("packet_cache_stale_ttl", 3600))))
     max_qps = max(10, min(10000, int(gaming.get("max_qps_per_ip", 80))))
     dyn_qps = max(20, min(20000, int(gaming.get("dyn_block_qps", 160))))
@@ -306,6 +307,8 @@ def render_dnsdist_config(config: dict[str, Any], include_tls: bool = True) -> s
     # Anti-DDoS, Anti-Amplification & Rate Limiting (exempt loopback/tunnel traffic)
     if gaming.get("drop_any", True):
         lines.append("addAction(QTypeRule(DNSQType.ANY), DropAction())")
+    if gaming.get("refuse_chaos", True):
+        lines.append("addAction(QClassRule(DNSClass.CHAOS), RCodeAction(DNSRCode.REFUSED))")
     if gaming.get("drop_root_qname", True):
         lines.append('addAction(QNameRule("."), DropAction())')
     lines.extend(
@@ -358,7 +361,9 @@ def render_dnsdist_config(config: dict[str, Any], include_tls: bool = True) -> s
             if tp not in pools:
                 pools.append(tp)
 
-    # Packet Cache (parseECS=false prevents Lookup Collisions when useClientSubnet=true)
+    # Packet Cache (parseECS=false prevents Lookup Collisions when useClientSubnet=true).
+    # NOTE: minTTL in newPacketCache rejects records with lower TTL instead of flooring them;
+    # keep packet_cache_min_ttl=0 and floor short A/CNAME TTLs via LimitTTLResponseAction below.
     lines.append(
         f"local pc = newPacketCache({cache_size}, {{maxTTL=86400, minTTL={cache_min_ttl}, "
         f"temporaryFailureTTL=15, staleTTL={cache_stale_ttl}, parseECS=false}})"
@@ -376,20 +381,23 @@ def render_dnsdist_config(config: dict[str, Any], include_tls: bool = True) -> s
         )
 
     enabled_upstreams = [u for u in config.get("upstreams", []) if u.get("enabled", True)]
+    has_fast_pool = False
     for u in enabled_upstreams:
         try:
             ip_str = validate_ip(u["address"])
             port = validate_port(u.get("port", 53))
             pool = str(u.get("pool", "fast"))
+            if pool == "fast":
+                has_fast_pool = True
             uname = str(u.get("id", ip_str))
             u_ecs_opt = ", useClientSubnet=true" if (ecs_enabled and u.get("ecs", False)) else ""
             # If Unbound is disabled, put fast upstreams in default pool too
             if not use_unbound and pool == "fast":
                 lines.append(
-                    f'newServer({{address="{ip_str}:{port}", name={_lua_str(uname)}, pool=""{u_ecs_opt}, checkInterval=5, maxCheckFailures=3}})'
+                    f'newServer({{address="{ip_str}:{port}", name={_lua_str(uname)}, pool=""{u_ecs_opt}, checkInterval=10, healthCheckMode="lazy", maxCheckFailures=3}})'
                 )
             lines.append(
-                f'newServer({{address="{ip_str}:{port}", name={_lua_str(uname + "-" + pool)}, pool={_lua_str(pool)}{u_ecs_opt}, checkInterval=5, maxCheckFailures=3}})'
+                f'newServer({{address="{ip_str}:{port}", name={_lua_str(uname + "-" + pool)}, pool={_lua_str(pool)}{u_ecs_opt}, checkInterval=10, healthCheckMode="lazy", maxCheckFailures=3}})'
             )
         except ValueError:
             continue
@@ -417,9 +425,12 @@ def render_dnsdist_config(config: dict[str, Any], include_tls: bool = True) -> s
         except ValueError:
             continue
 
-    # Optional IPv6 AAAA filter for gaming stability
+    # Optional IPv6 AAAA and HTTPS/SVCB filters for gaming stability and fewer round-trips
     if gaming.get("block_ipv6_aaaa", True):
         lines.append("addAction(QTypeRule(DNSQType.AAAA), RCodeAction(DNSRCode.NOERROR))")
+    if gaming.get("block_https_svcb", True):
+        lines.append("addAction(QTypeRule(DNSQType.HTTPS), RCodeAction(DNSRCode.NOERROR))")
+        lines.append("addAction(QTypeRule(DNSQType.SVCB), RCodeAction(DNSRCode.NOERROR))")
 
     # Custom Split-DNS routes
     for idx, route in enumerate(config.get("custom_routes", [])):
@@ -474,6 +485,21 @@ def render_dnsdist_config(config: dict[str, Any], include_tls: bool = True) -> s
         if target_pool == "unbound":
             target_pool = ""
         lines.append(f"addAction(SuffixMatchNodeRule({var}), PoolAction({_lua_str(target_pool)}))")
+
+    # Route remaining queries to fast ECS pool instead of adding an extra unbound-local hop
+    if gaming.get("route_default_to_fast", True) and has_fast_pool:
+        lines.append('addAction(AllRule(), PoolAction("fast"))')
+
+    # Floor short A/CNAME TTLs before cache insertion so CDN/game domains stay warm.
+    # Guarded for compatibility with dnsdist < 1.8 where LimitTTLResponseAction is absent.
+    if ttl_floor > 0:
+        lines.extend(
+            [
+                "if LimitTTLResponseAction ~= nil then",
+                f"  addResponseAction(RCodeRule(DNSRCode.NOERROR), LimitTTLResponseAction({ttl_floor}, 86400, {{DNSQType.A, DNSQType.CNAME}}))",
+                "end",
+            ]
+        )
 
     lines.extend(
         [

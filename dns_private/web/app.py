@@ -110,16 +110,20 @@ class LocalRecordCreate(BaseModel):
 class GamingSettingsPatch(BaseModel):
     profile: str | None = None
     block_ipv6_aaaa: bool | None = None
+    block_https_svcb: bool | None = None
+    refuse_chaos: bool | None = None
     prefetch: bool | None = None
     serve_expired: bool | None = None
     edns_buffer_size: int | None = None
     packet_cache_size: int | None = None
+    packet_cache_ttl_floor: int | None = None
     routing_policy: str | None = None
     drop_any: bool | None = None
     max_qps_per_ip: int | None = None
     dyn_block_qps: int | None = None
     kernel_tuning: bool | None = None
     use_unbound_cache: bool | None = None
+    route_default_to_fast: bool | None = None
 
 
 class WhitelistAdd(BaseModel):
@@ -622,16 +626,20 @@ def create_app(
 
         for field in (
             "block_ipv6_aaaa",
+            "block_https_svcb",
+            "refuse_chaos",
             "prefetch",
             "serve_expired",
             "edns_buffer_size",
             "packet_cache_size",
+            "packet_cache_ttl_floor",
             "routing_policy",
             "drop_any",
             "max_qps_per_ip",
             "dyn_block_qps",
             "kernel_tuning",
             "use_unbound_cache",
+            "route_default_to_fast",
         ):
             val = getattr(body, field)
             if val is not None:

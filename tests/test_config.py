@@ -79,7 +79,11 @@ class TestConfig(unittest.TestCase):
         self.assertFalse(gaming["qname_minimisation"])
         self.assertTrue(gaming["drop_root_qname"])
         self.assertEqual(gaming["packet_cache_min_ttl"], 0)
+        self.assertEqual(gaming["packet_cache_ttl_floor"], 120)
         self.assertEqual(gaming["packet_cache_stale_ttl"], 3600)
+        self.assertTrue(gaming["block_https_svcb"])
+        self.assertTrue(gaming["refuse_chaos"])
+        self.assertTrue(gaming["route_default_to_fast"])
         self.assertEqual(gaming["max_qps_per_ip"], 80)
 
         fast_upstreams = [u for u in cfg["upstreams"] if u["enabled"] and u["pool"] == "fast"]

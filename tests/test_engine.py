@@ -61,14 +61,25 @@ class TestEngine(unittest.TestCase):
             self.assertIn("addTLSLocal", lua_conf)
             self.assertIn("HTTPPathRule", lua_conf)
             self.assertIn("QTypeRule(DNSQType.AAAA)", lua_conf)
+            self.assertIn("QTypeRule(DNSQType.HTTPS)", lua_conf)
+            self.assertIn("QTypeRule(DNSQType.SVCB)", lua_conf)
+            self.assertIn("QClassRule(DNSClass.CHAOS)", lua_conf)
             self.assertIn('QNameRule(".")', lua_conf)
             self.assertIn("setECSSourcePrefixV4(24)", lua_conf)
             self.assertIn("setECSSourcePrefixV6(56)", lua_conf)
             self.assertIn("stripPrivateECS", lua_conf)
+            self.assertIn("minTTL=0", lua_conf)
             self.assertIn("parseECS=false", lua_conf)
+            self.assertIn('healthCheckMode="lazy"', lua_conf)
             self.assertIn('getPool(""):setCache(pc)', lua_conf)
             self.assertIn('getPool("fast"):setCache(pc)', lua_conf)
             self.assertIn('getPool("gaming"):setCache(pc)', lua_conf)
+            self.assertIn('addAction(AllRule(), PoolAction("fast"))', lua_conf)
+            self.assertIn("if LimitTTLResponseAction ~= nil then", lua_conf)
+            self.assertIn(
+                "addResponseAction(RCodeRule(DNSRCode.NOERROR), LimitTTLResponseAction(120, 86400, {DNSQType.A, DNSQType.CNAME}))",
+                lua_conf,
+            )
             self.assertIn('dbr:excludeRange({"127.0.0.1/32", "::1/128"})', lua_conf)
             self.assertIn("QTypeRule(DNSQType.A)", lua_conf)
 
