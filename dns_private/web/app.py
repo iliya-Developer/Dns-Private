@@ -112,6 +112,7 @@ class GamingSettingsPatch(BaseModel):
     block_ipv6_aaaa: bool | None = None
     block_https_svcb: bool | None = None
     refuse_chaos: bool | None = None
+    truncate_udp_txt: bool | None = None
     prefetch: bool | None = None
     serve_expired: bool | None = None
     edns_buffer_size: int | None = None
@@ -628,6 +629,7 @@ def create_app(
             "block_ipv6_aaaa",
             "block_https_svcb",
             "refuse_chaos",
+            "truncate_udp_txt",
             "prefetch",
             "serve_expired",
             "edns_buffer_size",

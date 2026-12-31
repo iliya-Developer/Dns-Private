@@ -120,9 +120,10 @@ def render_unbound_config(config: dict[str, Any]) -> str:
         f"    prefetch-key: {prefetch}",
         f"    serve-expired: {serve_expired}",
         "    serve-expired-ttl: 86400",
-        "    serve-expired-client-timeout: 1800",
+        "    serve-expired-client-timeout: 200",
         "    cache-min-ttl: 60",
         "    cache-max-ttl: 86400",
+        "    cache-max-negative-ttl: 60",
         "    minimal-responses: yes",
         f"    qname-minimisation: {qname_min}",
         "    harden-glue: yes",
@@ -309,6 +310,8 @@ def render_dnsdist_config(config: dict[str, Any], include_tls: bool = True) -> s
         lines.append("addAction(QTypeRule(DNSQType.ANY), DropAction())")
     if gaming.get("refuse_chaos", True):
         lines.append("addAction(QClassRule(DNSClass.CHAOS), RCodeAction(DNSRCode.REFUSED))")
+    if gaming.get("truncate_udp_txt", True):
+        lines.append("addAction(AndRule({NotRule(TCPRule(true)), QTypeRule(DNSQType.TXT)}), TCAction())")
     if gaming.get("drop_root_qname", True):
         lines.append('addAction(QNameRule("."), DropAction())')
     lines.extend(

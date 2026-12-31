@@ -9,6 +9,7 @@ from dns_private.benchmark import build_dns_query, parse_dns_response
 from dns_private.relay import (
     ExitClient,
     RelayServer,
+    _RelayState,
     cert_sha256_hex,
     normalize_pin,
     psk_digest,
@@ -55,6 +56,27 @@ class TestRelay(unittest.TestCase):
         self.assertEqual(normalize_pin("AA:" * 31 + "BB"), "aa" * 31 + "bb")
         with self.assertRaises(ValueError):
             normalize_pin("not-a-pin")
+
+    def test_smart_lane_selection_prefers_faster_healthy_lane(self) -> None:
+        state = _RelayState()
+        fast = state.add_conn(object())  # type: ignore[arg-type]
+        slow = state.add_conn(object())  # type: ignore[arg-type]
+        fast.record_rtt(85.0)
+        slow.record_rtt(125.0)
+        self.assertIs(state.pick_lane(), fast)
+
+        # Heavy inflight load shifts traffic to the slower lane smoothly
+        fast.inflight = 5
+        self.assertIs(state.pick_lane(), slow)
+
+        # Timeout penalty steers traffic away from a stalled lane
+        fast.inflight = 0
+        fast.consecutive_timeouts = 1
+        self.assertIs(state.pick_lane(), slow)
+
+        # Unsampled newly connected lane is probed immediately
+        fresh = state.add_conn(object())  # type: ignore[arg-type]
+        self.assertIs(state.pick_lane(), fresh)
 
     def test_end_to_end_tls13_multiplexed_burst_and_auth_rejection(self) -> None:
         async def scenario() -> None:

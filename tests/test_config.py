@@ -83,6 +83,7 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(gaming["packet_cache_stale_ttl"], 3600)
         self.assertTrue(gaming["block_https_svcb"])
         self.assertTrue(gaming["refuse_chaos"])
+        self.assertTrue(gaming["truncate_udp_txt"])
         self.assertTrue(gaming["route_default_to_fast"])
         self.assertEqual(gaming["max_qps_per_ip"], 80)
 

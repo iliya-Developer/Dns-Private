@@ -436,6 +436,7 @@ def build_default_config(initial_password: str | None = None) -> dict[str, Any]:
             "block_ipv6_aaaa": True,
             "block_https_svcb": True,
             "refuse_chaos": True,
+            "truncate_udp_txt": True,
             "prefetch": True,
             "serve_expired": True,
             "qname_minimisation": False,

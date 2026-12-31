@@ -19,6 +19,8 @@ import socket
 import ssl
 import struct
 import subprocess
+import time
+from dataclasses import dataclass, field
 from pathlib import Path
 
 HDR = struct.Struct("!IHH")  # req_id (u32), msg_type (u16), payload_len (u16)
@@ -27,6 +29,10 @@ MSG_QUERY = 1
 MSG_RESP = 2
 MSG_PING = 3
 MSG_PONG = 4
+
+_INFLIGHT_PENALTY_MS = 12.0
+_TIMEOUT_PENALTY_MS = 200.0
+_MAX_CONSECUTIVE_TIMEOUTS = 3
 
 log = logging.getLogger("dns_private.relay")
 
@@ -73,37 +79,80 @@ def tune_tcp_socket(writer: asyncio.StreamWriter) -> None:
         pass
 
 
+@dataclass
+class _Lane:
+    writer: asyncio.StreamWriter
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    inflight: int = 0
+    ewma_rtt_ms: float = 0.0
+    samples: int = 0
+    consecutive_timeouts: int = 0
+
+    def score(self) -> float:
+        """Lower score is better. Unsampled lanes get 0 so they are probed immediately."""
+        if self.samples == 0 and self.consecutive_timeouts == 0:
+            return float(self.inflight) * _INFLIGHT_PENALTY_MS
+        return (
+            self.ewma_rtt_ms
+            + float(self.inflight) * _INFLIGHT_PENALTY_MS
+            + float(self.consecutive_timeouts) * _TIMEOUT_PENALTY_MS
+        )
+
+    def record_rtt(self, elapsed_ms: float) -> None:
+        self.consecutive_timeouts = 0
+        if self.samples == 0:
+            self.ewma_rtt_ms = elapsed_ms
+        else:
+            self.ewma_rtt_ms = 0.25 * elapsed_ms + 0.75 * self.ewma_rtt_ms
+        self.samples += 1
+
+
 class _RelayState:
     def __init__(self) -> None:
-        self.conns: list[asyncio.StreamWriter] = []
-        self.rr_idx = 0
+        self.lanes: list[_Lane] = []
+        self._by_writer: dict[asyncio.StreamWriter, _Lane] = {}
         self.next_id = 1
-        self.pending: dict[int, tuple[asyncio.Future[bytes], asyncio.StreamWriter]] = {}
+        self.pending: dict[int, tuple[asyncio.Future[bytes], _Lane, float]] = {}
 
-    def add_conn(self, writer: asyncio.StreamWriter) -> None:
-        self.conns.append(writer)
-        log.info("Tunnel lane connected (active=%d)", len(self.conns))
+    @property
+    def conns(self) -> list[asyncio.StreamWriter]:
+        return [lane.writer for lane in self.lanes]
+
+    def add_conn(self, writer: asyncio.StreamWriter) -> _Lane:
+        lane = _Lane(writer=writer)
+        self.lanes.append(lane)
+        self._by_writer[writer] = lane
+        log.info("Tunnel lane connected (active=%d)", len(self.lanes))
+        return lane
 
     def remove_conn(self, writer: asyncio.StreamWriter) -> None:
-        if writer in self.conns:
-            self.conns.remove(writer)
-        dead = [rid for rid, (_, w) in self.pending.items() if w is writer]
+        lane = self._by_writer.pop(writer, None)
+        if lane is not None and lane in self.lanes:
+            self.lanes.remove(lane)
+        dead = [rid for rid, (_, ln, _) in self.pending.items() if ln.writer is writer]
         for rid in dead:
-            fut, _ = self.pending.pop(rid)
+            fut, _, _ = self.pending.pop(rid)
             if not fut.done():
                 fut.set_exception(ConnectionError("tunnel closed"))
-        log.info("Tunnel lane disconnected (active=%d, dropped=%d)", len(self.conns), len(dead))
+        log.info("Tunnel lane disconnected (active=%d, dropped=%d)", len(self.lanes), len(dead))
 
-    def pick_conn(self) -> asyncio.StreamWriter | None:
-        if not self.conns:
+    def pick_lane(self) -> _Lane | None:
+        if not self.lanes:
             return None
-        writer = self.conns[self.rr_idx % len(self.conns)]
-        self.rr_idx = (self.rr_idx + 1) & 0x7FFFFFFF
-        return writer
+        return min(self.lanes, key=lambda ln: ln.score())
+
+    def resolve(self, rid: int, payload: bytes) -> None:
+        entry = self.pending.get(rid)
+        if entry is None:
+            return
+        fut, lane, sent_at = entry
+        lane.record_rtt((time.monotonic() - sent_at) * 1000.0)
+        if not fut.done():
+            fut.set_result(payload)
 
     async def query(self, packet: bytes, timeout: float = 2.5) -> bytes:
-        writer = self.pick_conn()
-        if writer is None:
+        lane = self.pick_lane()
+        if lane is None:
             raise ConnectionError("no active exit tunnel")
         rid = self.next_id
         self.next_id = (self.next_id + 1) & 0xFFFFFFFF
@@ -111,12 +160,29 @@ class _RelayState:
             self.next_id = 1
         loop = asyncio.get_running_loop()
         fut: asyncio.Future[bytes] = loop.create_future()
-        self.pending[rid] = (fut, writer)
+        sent_at = time.monotonic()
+        self.pending[rid] = (fut, lane, sent_at)
+        lane.inflight += 1
         try:
-            writer.write(HDR.pack(rid, MSG_QUERY, len(packet)) + packet)
-            await writer.drain()
+            async with lane.lock:
+                lane.writer.write(HDR.pack(rid, MSG_QUERY, len(packet)) + packet)
+                await lane.writer.drain()
             return await asyncio.wait_for(fut, timeout=timeout)
+        except asyncio.TimeoutError:
+            lane.consecutive_timeouts += 1
+            if (
+                lane.consecutive_timeouts >= _MAX_CONSECUTIVE_TIMEOUTS
+                and len(self.lanes) > 1
+            ):
+                log.warning(
+                    "Recycling stalled tunnel lane (timeouts=%d, ewma=%.1fms)",
+                    lane.consecutive_timeouts,
+                    lane.ewma_rtt_ms,
+                )
+                lane.writer.close()
+            raise
         finally:
+            lane.inflight = max(0, lane.inflight - 1)
             self.pending.pop(rid, None)
 
 
@@ -175,7 +241,7 @@ class RelayServer:
 
     @property
     def active_lanes(self) -> int:
-        return len(self.state.conns)
+        return len(self.state.lanes)
 
     async def _handle_tunnel(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
@@ -187,7 +253,7 @@ class RelayServer:
             writer.close()
             return
         tune_tcp_socket(writer)
-        registered = False
+        lane: _Lane | None = None
         try:
             hdr_b = await asyncio.wait_for(reader.readexactly(HDR.size), timeout=5.0)
             rid, mtype, length = HDR.unpack(hdr_b)
@@ -201,26 +267,22 @@ class RelayServer:
                 return
             writer.write(HDR.pack(rid, MSG_AUTH, 2) + b"OK")
             await writer.drain()
-            self.state.add_conn(writer)
-            registered = True
+            lane = self.state.add_conn(writer)
 
             while True:
                 hdr_b = await asyncio.wait_for(reader.readexactly(HDR.size), timeout=35.0)
                 rid, mtype, length = HDR.unpack(hdr_b)
                 payload = await reader.readexactly(length) if length else b""
                 if mtype == MSG_RESP:
-                    entry = self.state.pending.get(rid)
-                    if entry is not None:
-                        fut, _ = entry
-                        if not fut.done():
-                            fut.set_result(payload)
+                    self.state.resolve(rid, payload)
                 elif mtype == MSG_PING:
-                    writer.write(HDR.pack(rid, MSG_PONG, 0))
-                    await writer.drain()
+                    async with lane.lock:
+                        writer.write(HDR.pack(rid, MSG_PONG, 0))
+                        await writer.drain()
         except (asyncio.IncompleteReadError, asyncio.TimeoutError, ConnectionError, OSError):
             pass
         finally:
-            if registered:
+            if lane is not None:
                 self.state.remove_conn(writer)
             writer.close()
             try:
@@ -296,6 +358,105 @@ class _UdpQueryProto(asyncio.DatagramProtocol):
             self.fut.set_exception(exc)
 
 
+class _UdpMuxProto(asyncio.DatagramProtocol):
+    def __init__(self, mux: _UdpMultiplexer) -> None:
+        self._mux = mux
+
+    def datagram_received(self, data: bytes, addr: tuple[str, int]) -> None:
+        if len(data) < 2:
+            return
+        txid = struct.unpack_from("!H", data, 0)[0]
+        entry = self._mux._pending.pop(txid, None)
+        if entry is None:
+            return
+        fut, orig_id = entry
+        if not fut.done():
+            fut.set_result(orig_id + data[2:])
+
+    def connection_lost(self, exc: Exception | None) -> None:
+        self._mux._transport = None
+        for fut, _ in list(self._mux._pending.values()):
+            if not fut.done():
+                fut.set_exception(exc or ConnectionError("UDP upstream closed"))
+        self._mux._pending.clear()
+
+
+class _UdpMultiplexer:
+    """Reusable connected UDP socket remapping 16-bit DNS TXIDs to avoid socket churn."""
+
+    def __init__(self, host: str, port: int) -> None:
+        self.host = host
+        self.port = int(port)
+        self._transport: asyncio.DatagramTransport | None = None
+        self._lock = asyncio.Lock()
+        self._next_txid = 1
+        self._pending: dict[int, tuple[asyncio.Future[bytes], bytes]] = {}
+
+    async def _ensure_transport(self) -> asyncio.DatagramTransport:
+        if self._transport is not None and not self._transport.is_closing():
+            return self._transport
+        async with self._lock:
+            if self._transport is not None and not self._transport.is_closing():
+                return self._transport
+            loop = asyncio.get_running_loop()
+            transport, _ = await loop.create_datagram_endpoint(
+                lambda: _UdpMuxProto(self),
+                remote_addr=(self.host, self.port),
+            )
+            self._transport = transport
+            return transport
+
+    def _alloc_txid(self) -> int:
+        for _ in range(65535):
+            cand = self._next_txid
+            self._next_txid = (self._next_txid + 1) & 0xFFFF
+            if cand not in self._pending:
+                return cand
+        raise RuntimeError("No free DNS TXID slots")
+
+    async def query(self, packet: bytes, timeout: float = 2.5) -> bytes:
+        if len(packet) < 12:
+            return b""
+        try:
+            transport = await self._ensure_transport()
+            txid = self._alloc_txid()
+            loop = asyncio.get_running_loop()
+            fut: asyncio.Future[bytes] = loop.create_future()
+            orig_id = packet[:2]
+            self._pending[txid] = (fut, orig_id)
+            try:
+                transport.sendto(struct.pack("!H", txid) + packet[2:])
+                resp = await asyncio.wait_for(fut, timeout=timeout)
+            finally:
+                self._pending.pop(txid, None)
+
+            if len(resp) >= 4 and (resp[2] & 0x02):
+                return await _query_tcp_dns(packet, self.host, self.port, timeout=timeout)
+            return resp
+        except Exception:
+            return b""
+
+    def close(self) -> None:
+        if self._transport is not None:
+            self._transport.close()
+            self._transport = None
+
+
+async def _query_tcp_dns(packet: bytes, host: str, port: int, timeout: float = 2.5) -> bytes:
+    reader, writer = await asyncio.wait_for(
+        asyncio.open_connection(host, int(port)), timeout=timeout
+    )
+    try:
+        writer.write(struct.pack("!H", len(packet)) + packet)
+        await writer.drain()
+        ln = struct.unpack(
+            "!H", await asyncio.wait_for(reader.readexactly(2), timeout=timeout)
+        )[0]
+        return await asyncio.wait_for(reader.readexactly(ln), timeout=timeout)
+    finally:
+        writer.close()
+
+
 async def query_local_dns(
     packet: bytes, host: str = "127.0.0.1", port: int = 53, timeout: float = 2.5
 ) -> bytes:
@@ -311,18 +472,7 @@ async def query_local_dns(
         transport.sendto(packet)
         resp = await asyncio.wait_for(fut, timeout=timeout)
         if len(resp) >= 4 and (resp[2] & 0x02):
-            reader, writer = await asyncio.wait_for(
-                asyncio.open_connection(host, int(port)), timeout=timeout
-            )
-            try:
-                writer.write(struct.pack("!H", len(packet)) + packet)
-                await writer.drain()
-                ln = struct.unpack(
-                    "!H", await asyncio.wait_for(reader.readexactly(2), timeout=timeout)
-                )[0]
-                resp = await asyncio.wait_for(reader.readexactly(ln), timeout=timeout)
-            finally:
-                writer.close()
+            return await _query_tcp_dns(packet, host, port, timeout=timeout)
         return resp
     except Exception:
         return b""
@@ -355,12 +505,14 @@ class ExitClient:
         self.lanes = max(1, min(16, int(lanes)))
         self.ping_interval = max(1.0, float(ping_interval))
         self.stop_event = asyncio.Event()
+        self._udp_mux = _UdpMultiplexer(self.local_dns_host, self.local_dns_port)
 
     async def _run_lane(self, idx: int, ctx: ssl.SSLContext) -> None:
         backoff = 0.5
         while not self.stop_event.is_set():
             writer: asyncio.StreamWriter | None = None
             ping_task: asyncio.Task[None] | None = None
+            query_tasks: set[asyncio.Task[None]] = set()
             try:
                 reader, writer = await asyncio.wait_for(
                     asyncio.open_connection(self.remote_host, self.remote_port, ssl=ctx),
@@ -396,14 +548,15 @@ class ExitClient:
                         seq = (seq + 1) & 0xFFFFFFFF
 
                 async def handle_query(rid: int, payload: bytes) -> None:
-                    resp = await query_local_dns(
-                        payload, host=self.local_dns_host, port=self.local_dns_port
-                    )
-                    if not resp:
+                    resp = await self._udp_mux.query(payload)
+                    if not resp or active_writer.is_closing():
                         return
-                    async with write_lock:
-                        active_writer.write(HDR.pack(rid, MSG_RESP, len(resp)) + resp)
-                        await active_writer.drain()
+                    try:
+                        async with write_lock:
+                            active_writer.write(HDR.pack(rid, MSG_RESP, len(resp)) + resp)
+                            await active_writer.drain()
+                    except (ConnectionError, OSError):
+                        pass
 
                 ping_task = asyncio.create_task(pinger())
                 while not self.stop_event.is_set():
@@ -411,7 +564,9 @@ class ExitClient:
                     rid, mtype, length = HDR.unpack(hdr_b)
                     payload = await reader.readexactly(length) if length else b""
                     if mtype == MSG_QUERY:
-                        asyncio.create_task(handle_query(rid, payload))
+                        task = asyncio.create_task(handle_query(rid, payload))
+                        query_tasks.add(task)
+                        task.add_done_callback(query_tasks.discard)
                     elif mtype == MSG_PONG:
                         pass
             except asyncio.CancelledError:
@@ -421,6 +576,8 @@ class ExitClient:
             finally:
                 if ping_task is not None:
                     ping_task.cancel()
+                for task in list(query_tasks):
+                    task.cancel()
                 if writer is not None:
                     writer.close()
                     try:
@@ -441,6 +598,7 @@ class ExitClient:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        self._udp_mux.close()
 
     def stop(self) -> None:
         self.stop_event.set()
